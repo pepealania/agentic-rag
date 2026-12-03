@@ -20,6 +20,7 @@ de usarlas en decisiones reales, deben contrastarse con la ley aplicable, el
 | --- | --- | --- |
 | `evaluador_no_identificado`, `evaluacion_sin_firma`, `version_no_identificada` | ISO 19011:2026; NIST SP 800-53, AU-3 y AU-6 | La evidencia, la documentación y la rendición de cuentas deben permitir conclusiones auditables. Son campos de control propuestos para trazabilidad; esas fuentes no imponen por sí solas una firma específica para toda evaluación laboral. |
 | `objetivo_sin_evidencia` | OPM, *Planning* y *Monitoring*; ISO 19011:2026 | OPM indica que los estándares deben ser medibles y verificables, y que el seguimiento compara el desempeño con los estándares establecidos. Solo puede marcarse una brecha si el inventario de objetivos esperado está completo; que un fragmento no aparezca en `top_k` no demuestra que no exista evidencia. |
+| `avance_inferior_al_esperado(O)` | OPM, *Planning* y *Monitoring* | Compara el avance observado con el esperado para un objetivo registrado como esperado y marca una brecha si `observed_progress - expected_progress < 0`. Es una alerta de seguimiento, no una inferencia de desmotivación ni de su causa. OPM respalda medir el desempeño contra estándares; no prescribe esta regla ni sus umbrales concretos. |
 | `calificacion_discrepante` | ISO 19011:2026; OPM, *Rating* | Una diferencia entre registros es un hallazgo que debe reportarse y contrastarse con criterios y evidencia. La regla no decide qué calificación es correcta ni autoriza a escoger automáticamente una fuente. |
 | `evidencia_no_cubre_periodo` | OPM, *Monitoring* y *Rating*; ISO 19011:2026 | OPM describe seguimiento durante el periodo y una calificación basada en el periodo de evaluación. Para concluir una brecha temporal, la fuente de “última evidencia” debe proceder de un repositorio completo y del mismo periodo; una búsqueda RAG parcial no basta. |
 | `promedio_inconsistente` | OPM, *Planning* y *Rating* | OPM respalda que los criterios y medidas estén definidos y sean verificables, pero **no prescribe el promedio aritmético ni pesos iguales**. La regla actual calcula una media simple; por tanto, es solo una hipótesis del corpus sintético mientras la organización no declare que los indicadores son comparables, igualmente ponderados y completos. No debe usarse como criterio real de calificación sin esa política explícita. |
@@ -35,6 +36,11 @@ de usarlas en decisiones reales, deben contrastarse con la ley aplicable, el
   hallazgo.
 - `objetivo_sin_evidencia` requiere el inventario completo de objetivos del
   plan. La evidencia recuperada por similitud no es un inventario exhaustivo.
+- `avance_inferior_al_esperado` requiere que el avance esperado y el observado
+  correspondan al mismo objetivo registrado como esperado, periodo y escala,
+  con fuentes verificables. Una diferencia negativa señala menor avance que el
+  previsto, pero no permite concluir desmotivación; se deben revisar barreras,
+  recursos, cambios de prioridades y la explicación del trabajador.
 - `evidencia_no_cubre_periodo` requiere que `latest_evidence` se calcule sobre
   el repositorio completo y con fechas comparables.
 - `promedio_inconsistente` solo es interpretable si existe una fórmula

@@ -19,6 +19,11 @@ PROLOG_RULES = (
 	"auditoria_hallazgo(E, P, objetivo_sin_evidencia(O), [ObjectiveDoc]) :- "
 	"objetivo_esperado(E, P, O, ObjectiveDoc), "
 	"\\+ evidencia_verificada(E, P, O, _, _).",
+	"auditoria_hallazgo(E, P, avance_inferior_al_esperado(O), "
+	"[ObjectiveDoc, ProgressDoc]) :- "
+	"objetivo_esperado(E, P, O, ObjectiveDoc), "
+	"avance_objetivo(E, P, O, Expected, Observed, ProgressDoc), "
+	"Difference is Observed - Expected, Difference < 0.",
 	"auditoria_hallazgo(E, P, calificacion_discrepante, [EvalDoc, SystemDoc]) :- "
 	"calificacion_evaluacion(E, P, EvalScore, EvalDoc), "
 	"calificacion_sistema(E, P, SystemScore, SystemDoc), "
@@ -50,6 +55,7 @@ FACT_RESET_QUERIES = (
 	"retractall(version_identificada(_, _))",
 	"retractall(objetivo_esperado(_, _, _, _))",
 	"retractall(evidencia_verificada(_, _, _, _, _))",
+	"retractall(avance_objetivo(_, _, _, _, _, _))",
 	"retractall(calificacion_evaluacion(_, _, _, _))",
 	"retractall(calificacion_sistema(_, _, _, _))",
 	"retractall(fin_periodo(_, _, _, _))",
@@ -98,10 +104,12 @@ class DeterministicWorkflowPrologRules:
 
 	Input records are normalized facts, not raw narrative documents. Supported
 	``kind`` values are ``evaluation``, ``objective``, ``evidence``,
-	``system_score``, ``period_end``, ``latest_evidence``, ``reported_average``,
-	``indicator``, ``sensitive_data``, ``access_scope``, ``version_change``, and
-	``comparison_assessment``. Each record must include the employee, period,
-	and source document ID needed to trace a finding.
+	``progress``, ``system_score``, ``period_end``, ``latest_evidence``,
+	``reported_average``, ``indicator``, ``sensitive_data``, ``access_scope``,
+	``version_change``, and ``comparison_assessment``. A ``progress`` record
+	must include ``objective_id``, ``expected_progress``, and
+	``observed_progress`` on the same scale. Each record must include the
+	employee, period, and source document ID needed to trace a finding.
 
 	For ``objective_without_evidence`` to be meaningful, callers must provide
 	the complete expected-objective inventory for that employee and period.
@@ -285,6 +293,7 @@ class DeterministicWorkflowPrologRules:
 			"evaluation",
 			"objective",
 			"evidence",
+			"progress",
 			"system_score",
 			"period_end",
 			"latest_evidence",
@@ -334,6 +343,22 @@ class DeterministicWorkflowPrologRules:
 				self._assert_fact(
 					f"evidencia_verificada({e}, {p}, {objective}, {doc}, verificada)"
 				)
+		elif kind == "progress":
+			objective = self._atom(
+				self._required_text(record, "objective_id", index)
+			)
+			expected = self._number(
+				record.get("expected_progress"),
+				f"records[{index}].expected_progress",
+			)
+			observed = self._number(
+				record.get("observed_progress"),
+				f"records[{index}].observed_progress",
+			)
+			self._assert_fact(
+				f"avance_objetivo({e}, {p}, {objective}, "
+				f"{expected}, {observed}, {doc})"
+			)
 		elif kind == "system_score":
 			score = self._number(record.get("score"), f"records[{index}].score")
 			self._assert_fact(f"calificacion_sistema({e}, {p}, {score}, {doc})")
