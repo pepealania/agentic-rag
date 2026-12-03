@@ -13,7 +13,11 @@ from src.rag_agentic_deterministic_dominio import (
     DeterministicDomainAgenticRAGWorkflow,
     load_domain_config,
 )
-from experiments.domain_qa_helpers import evaluate_answer_accuracy
+from agentic_rag.hybrid_retrieval import extract_employee_ids
+from experiments.domain_qa_helpers import (
+    calculate_expected_evidence_metrics,
+    evaluate_answer_accuracy,
+)
 
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -132,7 +136,24 @@ def main() -> None:
             "reference_answer": question.get("reference_answer", ""),
             "expected_evidence_ids": question.get("expected_evidence_ids", []),
             "scenario": question.get("scenario", ""),
+            "retrieval_mode": workflow.evidence_agent.vector_store.search_mode,
+            "employee_filter_ids": (
+                list(
+                    extract_employee_ids(
+                        question["question"],
+                        question.get("employee_id"),
+                    )
+                )
+                if workflow.evidence_agent.vector_store.filter_by_employee
+                else []
+            ),
         }
+        result.update(
+            calculate_expected_evidence_metrics(
+                result["expected_evidence_ids"],
+                result["retrieved_chunks"],
+            )
+        )
         evaluation_start = time.perf_counter()
         try:
             accuracy_result = evaluate_answer_accuracy(
@@ -168,6 +189,8 @@ def main() -> None:
             result["citation_validity"],
             "|",
             len(result["citations"]),
+            "|",
+            result["expected_evidence_f1"],
             "|",
             result["exactitud_respuesta"],
             "|",

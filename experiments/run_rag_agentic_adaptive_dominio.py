@@ -20,7 +20,11 @@ from agentic_rag.evidence import EvidenceAgent
 from agentic_rag.retrieval import VectorStore
 from agentic_rag.schemas import Chunk, Document, Question
 from agentic_rag.validation import AnswerValidator
-from experiments.domain_qa_helpers import evaluate_answer_accuracy
+from agentic_rag.hybrid_retrieval import extract_employee_ids
+from experiments.domain_qa_helpers import (
+    calculate_expected_evidence_metrics,
+    evaluate_answer_accuracy,
+)
 
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -86,6 +90,7 @@ def load_chunks(
                             document_id=document_id,
                             source=source,
                             text=str(text),
+                            employee_id=record.get("employee_id"),
                         ),
                         chunk_size=chunk_size,
                         chunk_overlap=chunk_overlap,
@@ -134,12 +139,18 @@ def main() -> None:
     if not questions:
         raise ValueError(f"No evaluation questions found in {questions_path}")
 
+    retrieval_config = config.get("retrieval", {})
     embedding_config = config.get("embeddings", {})
     embedding_model = EmbeddingModel(
         embedding_config.get("name", "sentence-transformers/all-MiniLM-L6-v2")
     )
-    vector_store = VectorStore(embedding_model)
-    retrieval_config = config.get("retrieval", {})
+    vector_store = VectorStore(
+        embedding_model,
+        search_mode=retrieval_config.get("search_mode", "dense"),
+        filter_by_employee=bool(
+            retrieval_config.get("filter_by_employee", False)
+        ),
+    )
     vector_store.build(
         load_chunks(
             corpus_dir,
@@ -187,6 +198,11 @@ def main() -> None:
                 question_id=question["question_id"],
                 question=question["question"],
             ),
+            **(
+                {"employee_id": str(question["employee_id"])}
+                if question.get("employee_id")
+                else {}
+            ),
             "retry_count": 0,
             "step_count": 0,
             "decision_log": [],
@@ -233,7 +249,24 @@ def main() -> None:
             "reference_answer": question.get("reference_answer", ""),
             "expected_evidence_ids": question.get("expected_evidence_ids", []),
             "scenario": question.get("scenario", ""),
+            "retrieval_mode": vector_store.search_mode,
+            "employee_filter_ids": (
+                list(
+                    extract_employee_ids(
+                        question["question"],
+                        question.get("employee_id"),
+                    )
+                )
+                if vector_store.filter_by_employee
+                else []
+            ),
         }
+        result.update(
+            calculate_expected_evidence_metrics(
+                result["expected_evidence_ids"],
+                result["retrieved_chunks"],
+            )
+        )
         evaluation_start = time.perf_counter()
         try:
             accuracy_result = evaluate_answer_accuracy(
@@ -269,6 +302,8 @@ def main() -> None:
             result["citation_validity"],
             "|",
             len(result["citations"]),
+            "|",
+            result["expected_evidence_f1"],
             "|",
             result["exactitud_respuesta"],
             "|",

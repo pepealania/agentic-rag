@@ -125,6 +125,42 @@ def calculate_citation_validity(citations: list[dict], retrieved_items: list) ->
     return valid_count / len(citations)
 
 
+def calculate_expected_evidence_metrics(
+    expected_evidence_ids: list[str],
+    retrieved_items: list,
+) -> dict[str, float | None]:
+    expected_ids = set(expected_evidence_ids)
+    if not expected_ids:
+        return {
+            "expected_evidence_precision": None,
+            "expected_evidence_recall": None,
+            "expected_evidence_f1": None,
+        }
+
+    retrieved_ids = {
+        document_id
+        for item in retrieved_items
+        if (document_id := _field(item, "document_id")) is not None
+    }
+    relevant_retrieved = len(expected_ids & retrieved_ids)
+    precision = (
+        relevant_retrieved / len(retrieved_ids)
+        if retrieved_ids
+        else 0.0
+    )
+    recall = relevant_retrieved / len(expected_ids)
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if precision + recall
+        else 0.0
+    )
+    return {
+        "expected_evidence_precision": precision,
+        "expected_evidence_recall": recall,
+        "expected_evidence_f1": f1,
+    }
+
+
 def calculate_reference_similarity(
     embedding_model,
     answer: str,

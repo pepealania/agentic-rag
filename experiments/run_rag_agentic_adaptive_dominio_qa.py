@@ -86,6 +86,7 @@ def load_chunks(
                             document_id=document_id,
                             source=source,
                             text=str(text),
+                            employee_id=record.get("employee_id"),
                         ),
                         chunk_size=chunk_size,
                         chunk_overlap=chunk_overlap,
@@ -137,12 +138,18 @@ def main() -> None:
     for question in questions:
         question["paraphrased_question"] = qa.paraphrase_question(question)
 
+    retrieval_config = config.get("retrieval", {})
     embedding_config = config.get("embeddings", {})
     embedding_model = EmbeddingModel(
         embedding_config.get("name", "sentence-transformers/all-MiniLM-L6-v2")
     )
-    vector_store = VectorStore(embedding_model)
-    retrieval_config = config.get("retrieval", {})
+    vector_store = VectorStore(
+        embedding_model,
+        search_mode=retrieval_config.get("search_mode", "dense"),
+        filter_by_employee=bool(
+            retrieval_config.get("filter_by_employee", False)
+        ),
+    )
     vector_store.build(
         load_chunks(
             corpus_dir,
@@ -207,6 +214,11 @@ def main() -> None:
                 "question": Question(
                     question_id=question["question_id"],
                     question=query,
+                ),
+                **(
+                    {"employee_id": str(question["employee_id"])}
+                    if question.get("employee_id")
+                    else {}
                 ),
                 "retry_count": 0,
                 "step_count": 0,

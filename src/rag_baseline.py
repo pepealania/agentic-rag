@@ -42,6 +42,11 @@ import numpy as np
 from openai import OpenAI
 from sentence_transformers import SentenceTransformer
 
+from agentic_rag.hybrid_retrieval import (
+    build_bm25_index,
+    rank_retrieval_indices,
+)
+
 
 class RAGBaseline:
     """
@@ -59,6 +64,8 @@ class RAGBaseline:
         config["retrieval"]["top_k"]
         config["retrieval"]["chunk_size"]
         config["retrieval"]["chunk_overlap"]
+        config["retrieval"]["search_mode"]
+        config["retrieval"]["filter_by_employee"]
     """
 
     def __init__(self, config: dict[str, Any]) -> None:
@@ -130,6 +137,22 @@ class RAGBaseline:
                 50,
             )
         )
+        self.search_mode = retrieval_config.get(
+            "search_mode",
+            "dense",
+        )
+        self.filter_by_employee = bool(
+            retrieval_config.get(
+                "filter_by_employee",
+                False,
+            )
+        )
+
+        if self.search_mode not in {"dense", "bm25", "hybrid"}:
+            raise ValueError(
+                "retrieval.search_mode must be one of: "
+                "dense, bm25, hybrid."
+            )
 
         if self.top_k <= 0:
             raise ValueError(
@@ -204,6 +227,7 @@ class RAGBaseline:
         self.documents: list[dict[str, Any]] = []
         self.chunks: list[dict[str, Any]] = []
         self.index: faiss.Index | None = None
+        self.bm25_index = None
 
     # ========================================================
     # DOCUMENT LOADING
@@ -501,6 +525,9 @@ class RAGBaseline:
         self.index.add(
             embeddings
         )
+        self.bm25_index = build_bm25_index(
+            [chunk["content"] for chunk in self.chunks]
+        )
 
         return self.index
 
@@ -511,6 +538,7 @@ class RAGBaseline:
     def retrieve(
         self,
         query: str,
+        employee_filter_ids: tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Retrieve the top-K most relevant chunks.
@@ -536,45 +564,43 @@ class RAGBaseline:
             normalize_embeddings=True,
             show_progress_bar=False,
         )
-
         query_embedding = np.asarray(
             query_embedding,
             dtype=np.float32,
         )
-
         if query_embedding.ndim == 1:
-            query_embedding = query_embedding.reshape(
-                1,
-                -1,
-            )
-
-        k = min(
-            self.top_k,
-            len(self.chunks),
-        )
+            query_embedding = query_embedding.reshape(1, -1)
 
         scores, indices = self.index.search(
             query_embedding,
-            k,
+            len(self.chunks),
+        )
+        dense_scores = np.full(
+            len(self.chunks),
+            -np.inf,
+            dtype=np.float32,
+        )
+        valid_indices = indices[0] >= 0
+        dense_scores[indices[0][valid_indices]] = scores[0][valid_indices]
+        ranked_indices = rank_retrieval_indices(
+            query,
+            dense_scores,
+            self.bm25_index,
+            [
+                chunk.get("metadata", {}).get("employee_id")
+                for chunk in self.chunks
+            ],
+            self.top_k,
+            search_mode=self.search_mode,
+            filter_by_employee=self.filter_by_employee,
+            employee_filter_ids=employee_filter_ids,
         )
 
         results: list[dict[str, Any]] = []
 
-        for score, index in zip(
-            scores[0],
-            indices[0],
-        ):
-
-            if index < 0:
-                continue
-
-            chunk = self.chunks[
-                int(index)
-            ].copy()
-
-            chunk["score"] = float(
-                score
-            )
+        for index in ranked_indices:
+            chunk = self.chunks[index].copy()
+            chunk["score"] = float(dense_scores[index])
 
             results.append(
                 chunk
@@ -882,6 +908,7 @@ Formato obligatorio:
         self,
         question_id: str,
         question: str,
+        employee_filter_ids: tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         """
         Execute the complete baseline RAG pipeline.
@@ -895,7 +922,8 @@ Formato obligatorio:
 
         try:
             retrieved = self.retrieve(
-                question
+                question,
+                employee_filter_ids=employee_filter_ids,
             )
 
             retrieval_latency = (

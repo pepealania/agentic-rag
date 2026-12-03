@@ -93,9 +93,14 @@ class DeterministicDomainAgenticRAGWorkflow:
         embedding_model = EmbeddingModel(
             embedding_cfg.get("name", "sentence-transformers/all-MiniLM-L6-v2")
         )
-        vector_store = VectorStore(embedding_model)
-
         retrieval_config = self.config.get("retrieval", {})
+        vector_store = VectorStore(
+            embedding_model,
+            search_mode=retrieval_config.get("search_mode", "dense"),
+            filter_by_employee=bool(
+                retrieval_config.get("filter_by_employee", False)
+            ),
+        )
         chunks = self._load_corpus_chunks(
             chunk_size=int(retrieval_config.get("chunk_size", 500)),
             chunk_overlap=int(retrieval_config.get("chunk_overlap", 50)),
@@ -150,6 +155,7 @@ class DeterministicDomainAgenticRAGWorkflow:
                         document_id=str(document.get("document_id", "document")),
                         source=str(document.get("source", "")),
                         text=str(text),
+                        employee_id=document.get("employee_id"),
                     ),
                     chunk_size=chunk_size,
                     chunk_overlap=chunk_overlap,

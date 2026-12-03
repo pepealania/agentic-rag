@@ -8,6 +8,7 @@ faiss-cpu==1.11.0
 sentence-transformers==5.1.0
 requests==2.32.4
 openai==1.109.1
+rank-bm25==0.2.2
 
 # Prolog integration (also requires SWI-Prolog installed separately)
 pyswip>=0.3.2,<0.4

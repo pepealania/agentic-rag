@@ -28,6 +28,23 @@ def test_chunk_document_by_words_uses_configured_overlap():
     assert [chunk.chunk_index for chunk in chunks] == [0, 1]
 
 
+def test_chunk_document_by_words_preserves_employee_id():
+    document = Document(
+        document_id="doc-1",
+        source="corpus.jsonl",
+        text="employee evidence",
+        employee_id="EMP-AUD-001",
+    )
+
+    chunks = chunk_document_by_words(
+        document,
+        chunk_size=10,
+        chunk_overlap=1,
+    )
+
+    assert chunks[0].employee_id == "EMP-AUD-001"
+
+
 @pytest.mark.parametrize(
     ("chunk_size", "chunk_overlap"),
     [(0, 0), (10, -1), (10, 10)],

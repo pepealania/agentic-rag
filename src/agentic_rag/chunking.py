@@ -42,6 +42,7 @@ def chunk_document(
                     source=document.source,
                     text=text,
                     chunk_index=chunk_index,
+                    employee_id=document.employee_id,
                 )
             )
 
@@ -108,6 +109,7 @@ def chunk_document_by_words(
                 source=document.source,
                 text=text,
                 chunk_index=chunk_index,
+                employee_id=document.employee_id,
             )
         )
 

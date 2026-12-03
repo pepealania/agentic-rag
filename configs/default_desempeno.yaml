@@ -17,6 +17,8 @@ retrieval:
   top_k: 5
   chunk_size: 500
   chunk_overlap: 50
+  search_mode: "hybrid" # dense, bm25, or hybrid
+  filter_by_employee: true # Filter when an employee code appears in the question
   index_path: "data/processed/auditoria_desempeno/index.faiss"
   chunks_path: "data/processed/auditoria_desempeno/chunks.jsonl"
 

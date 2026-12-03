@@ -10,7 +10,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.rag_baseline_dominio import RAGBaseline, load_domain_config
-from experiments.domain_qa_helpers import evaluate_answer_accuracy
+from agentic_rag.hybrid_retrieval import extract_employee_ids
+from experiments.domain_qa_helpers import (
+    calculate_expected_evidence_metrics,
+    evaluate_answer_accuracy,
+)
 
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -65,15 +69,32 @@ def main() -> None:
 
     results = []
     for question in questions:
+        employee_filter_ids = extract_employee_ids(
+            question["question"],
+            question.get("employee_id"),
+        )
         result = rag.run(
             question["question_id"],
             question["question"],
+            employee_filter_ids=employee_filter_ids or None,
         )
         result["reference_answer"] = question.get("reference_answer", "")
         result["expected_evidence_ids"] = question.get(
             "expected_evidence_ids", []
         )
         result["scenario"] = question.get("scenario", "")
+        result["retrieval_mode"] = rag.search_mode
+        result["employee_filter_ids"] = (
+            list(employee_filter_ids)
+            if rag.filter_by_employee
+            else []
+        )
+        result.update(
+            calculate_expected_evidence_metrics(
+                result["expected_evidence_ids"],
+                result["retrieved_documents"],
+            )
+        )
 
         evaluation_start = time.perf_counter()
         try:
@@ -109,6 +130,8 @@ def main() -> None:
             result["json_valid"],
             "|",
             result["citation_validity"],
+            "|",
+            result["expected_evidence_f1"],
             "|",
             result["exactitud_respuesta"],
             "|",

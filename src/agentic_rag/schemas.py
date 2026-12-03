@@ -9,6 +9,7 @@ class Document(BaseModel):
     document_id: str
     source: str
     text: str
+    employee_id: str | None = None
 
 
 class Chunk(BaseModel):
@@ -19,6 +20,7 @@ class Chunk(BaseModel):
     source: str
     text: str
     chunk_index: int = Field(ge=0)
+    employee_id: str | None = None
 
 
 class RetrievedChunk(BaseModel):
@@ -30,6 +32,7 @@ class RetrievedChunk(BaseModel):
     text: str
     chunk_index: int = Field(ge=0)
     score: float
+    employee_id: str | None = None
 
 
 class Question(BaseModel):
