@@ -1,6 +1,7 @@
 import csv
 import json
 import sys
+import time
 from pathlib import Path
 
 
@@ -9,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.rag_baseline_dominio import RAGBaseline, load_domain_config
+from experiments.domain_qa_helpers import evaluate_answer_accuracy
 
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -72,6 +74,33 @@ def main() -> None:
             "expected_evidence_ids", []
         )
         result["scenario"] = question.get("scenario", "")
+
+        evaluation_start = time.perf_counter()
+        try:
+            accuracy_result = evaluate_answer_accuracy(
+                rag.client,
+                rag.model_name,
+                question,
+                result.get("answer", ""),
+            )
+        except Exception as exc:
+            accuracy_result = {
+                "exactitud_respuesta": None,
+                "puntuacion_semantica_respuesta": None,
+                "estado_evaluacion_respuesta": "ERROR",
+                "justificacion_exactitud": "",
+                "error_evaluacion_exactitud": (
+                    f"{type(exc).__name__}: {exc}"
+                ),
+            }
+            print(
+                f"Error evaluando {question['question_id']}: "
+                f"{type(exc).__name__}: {exc}"
+            )
+        result.update(accuracy_result)
+        result["latencia_evaluacion_exactitud_segundos"] = (
+            time.perf_counter() - evaluation_start
+        )
         results.append(result)
 
         print(
@@ -81,8 +110,24 @@ def main() -> None:
             "|",
             result["citation_validity"],
             "|",
+            result["exactitud_respuesta"],
+            "|",
             result["latency_seconds"],
         )
+
+    evaluated_answers = [
+        result["exactitud_respuesta"]
+        for result in results
+        if result["exactitud_respuesta"] is not None
+    ]
+    if evaluated_answers:
+        accuracy = sum(evaluated_answers) / len(evaluated_answers)
+        print(
+            "Exactitud de respuesta:",
+            f"{accuracy:.1%} ({len(evaluated_answers)} respuestas evaluadas)",
+        )
+    else:
+        print("Exactitud de respuesta: no disponible (sin evaluaciones válidas)")
 
     output_dir.mkdir(parents=True, exist_ok=True)
 

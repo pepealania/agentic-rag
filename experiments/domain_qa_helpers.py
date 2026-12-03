@@ -145,6 +145,128 @@ def calculate_reference_similarity(
     return float(np.dot(vectors[0], vectors[1]))
 
 
+def normalize_answer_accuracy_judgment(judgment: dict) -> dict:
+    if not isinstance(judgment, dict):
+        raise ValueError("El juez de exactitud no devolvió un objeto JSON.")
+
+    answer_is_correct = judgment.get("answer_is_correct")
+    contains_contradictions = judgment.get("contains_contradictions")
+    semantic_score = judgment.get("semantic_score")
+    reason = judgment.get("reason")
+
+    if not isinstance(answer_is_correct, bool):
+        raise ValueError("El juez no devolvió answer_is_correct como booleano.")
+    if not isinstance(contains_contradictions, bool):
+        raise ValueError(
+            "El juez no devolvió contains_contradictions como booleano."
+        )
+    if (
+        isinstance(semantic_score, bool)
+        or not isinstance(semantic_score, (int, float))
+        or not 0 <= semantic_score <= 1
+    ):
+        raise ValueError("La puntuación semántica debe estar entre 0 y 1.")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("El juez no justificó la evaluación.")
+
+    is_correct = (
+        answer_is_correct
+        and not contains_contradictions
+        and semantic_score >= 0.8
+    )
+    return {
+        "exactitud_respuesta": int(is_correct),
+        "puntuacion_semantica_respuesta": float(semantic_score),
+        "estado_evaluacion_respuesta": (
+            "CORRECTA" if is_correct else "INCORRECTA"
+        ),
+        "justificacion_exactitud": reason.strip(),
+    }
+
+
+def evaluate_answer_accuracy(
+    client,
+    model: str,
+    question: dict,
+    answer: str,
+) -> dict:
+    reference_answer = question.get("reference_answer", "")
+    if not isinstance(reference_answer, str) or not reference_answer.strip():
+        return {
+            "exactitud_respuesta": None,
+            "puntuacion_semantica_respuesta": None,
+            "estado_evaluacion_respuesta": "SIN_REFERENCIA",
+            "justificacion_exactitud": (
+                "No hay una respuesta de referencia para evaluar."
+            ),
+        }
+
+    if not answer.strip():
+        return {
+            "exactitud_respuesta": 0,
+            "puntuacion_semantica_respuesta": 0.0,
+            "estado_evaluacion_respuesta": "INCORRECTA",
+            "justificacion_exactitud": "La respuesta generada está vacía.",
+        }
+
+    prompt = {
+        "tarea": (
+            "Compara la respuesta generada con la respuesta de referencia para "
+            "determinar si responde correctamente a la pregunta. Acepta "
+            "paráfrasis que conserven los hechos esenciales. Penaliza hechos "
+            "esenciales omitidos, datos incorrectos y contradicciones. No "
+            "añadas hechos que no estén en la referencia."
+        ),
+        "pregunta": question.get("question", ""),
+        "respuesta_de_referencia": reference_answer,
+        "respuesta_generada": answer,
+        "criterios": {
+            "answer_is_correct": (
+                "boolean; true solo si la respuesta conserva los hechos "
+                "esenciales de la referencia"
+            ),
+            "contains_contradictions": "boolean",
+            "semantic_score": "number entre 0 y 1",
+            "reason": "justificación breve en español",
+        },
+        "formato": "Devuelve únicamente un objeto JSON.",
+    }
+    response = client.chat.completions.create(
+        model=model,
+        temperature=0,
+        response_format={"type": "json_object"},
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Eres un evaluador independiente de respuestas RAG. "
+                    "Evalúa solo según la pregunta y la referencia. Devuelve "
+                    "únicamente JSON válido en español."
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps(prompt, ensure_ascii=False),
+            },
+        ],
+    )
+    if not response.choices:
+        raise RuntimeError("El juez semántico no devolvió ninguna respuesta.")
+
+    content = response.choices[0].message.content
+    if not content:
+        raise RuntimeError("El juez semántico devolvió una respuesta vacía.")
+
+    try:
+        judgment = json.loads(content)
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            "El juez semántico no devolvió JSON válido."
+        ) from error
+
+    return normalize_answer_accuracy_judgment(judgment)
+
+
 def annotate_result(
     result: dict,
     question: dict,

@@ -1,6 +1,7 @@
 import pytest
 
 from experiments.domain_qa_helpers import (
+    normalize_answer_accuracy_judgment,
     paraphrase_question,
     select_qa_questions,
 )
@@ -72,3 +73,54 @@ def test_paraphrases_are_question_specific_and_distinct():
 def test_paraphrase_rejects_unknown_question():
     with pytest.raises(ValueError, match="No paraphrase is defined"):
         paraphrase_question({"question_id": "QAUD-999"})
+
+
+def test_answer_accuracy_accepts_supported_semantic_match():
+    result = normalize_answer_accuracy_judgment(
+        {
+            "answer_is_correct": True,
+            "contains_contradictions": False,
+            "semantic_score": 0.9,
+            "reason": "La respuesta conserva los hechos esenciales.",
+        }
+    )
+
+    assert result["exactitud_respuesta"] == 1
+    assert result["estado_evaluacion_respuesta"] == "CORRECTA"
+    assert result["puntuacion_semantica_respuesta"] == 0.9
+
+
+@pytest.mark.parametrize(
+    "judgment",
+    [
+        {
+            "answer_is_correct": True,
+            "contains_contradictions": False,
+            "semantic_score": 0.79,
+            "reason": "La respuesta omite un dato importante.",
+        },
+        {
+            "answer_is_correct": True,
+            "contains_contradictions": True,
+            "semantic_score": 0.95,
+            "reason": "La respuesta contradice la referencia.",
+        },
+    ],
+)
+def test_answer_accuracy_rejects_low_score_or_contradictions(judgment):
+    result = normalize_answer_accuracy_judgment(judgment)
+
+    assert result["exactitud_respuesta"] == 0
+    assert result["estado_evaluacion_respuesta"] == "INCORRECTA"
+
+
+def test_answer_accuracy_rejects_invalid_judge_output():
+    with pytest.raises(ValueError, match="puntuación semántica"):
+        normalize_answer_accuracy_judgment(
+            {
+                "answer_is_correct": True,
+                "contains_contradictions": False,
+                "semantic_score": 1.2,
+                "reason": "Respuesta completa.",
+            }
+        )
