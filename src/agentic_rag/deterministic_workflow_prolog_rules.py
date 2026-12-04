@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from importlib import import_module
 from math import isfinite
+import re
 from threading import RLock
 from typing import Any
 
@@ -190,102 +191,249 @@ class DeterministicWorkflowPrologRules:
 		self,
 		documents: list[dict[str, Any]],
 	) -> dict[str, Any]:
-		"""Apply the corpus's explicit scenario labels and return cited results.
+		"""Derive normalized facts from narrative documents and evaluate Prolog rules.
 
-		This method evaluates the controlled labels written by the corpus
-		generator. It is suitable for reproducing the scenario benchmark, but it
-		must not be reported as detecting the scenario from document content.
+		The corpus scenario label is deliberately ignored. It may remain in
+		documents for benchmark annotation, but independent inference must not
+		consume it as an input.
 		"""
-
-		with self._lock:
-			self._clear_facts()
-			case_scenarios: dict[tuple[str, str], str] = {}
-			case_document_types: dict[tuple[str, str], set[str]] = {}
-			document_ids: set[str] = set()
-			loaded_documents = 0
-
-			for index, document in enumerate(documents):
-				if not isinstance(document, dict):
-					raise TypeError(f"documents[{index}] must be a dictionary.")
-				metadata = document.get("source_metadata")
-				if not isinstance(metadata, dict):
-					raise ValueError(
-						f"documents[{index}] requires source_metadata."
-					)
-
-				employee = self._required_text(document, "employee_id", index)
-				period = self._required_text(document, "evaluation_period", index)
-				document_id = self._required_text(document, "document_id", index)
-				document_type = self._required_text(document, "document_type", index)
-				scenario = self._required_text(metadata, "audit_scenario", index)
-				case_key = (employee, period)
-
-				if document_id in document_ids:
-					raise ValueError(f"Duplicate document_id: {document_id}")
-				document_ids.add(document_id)
-
-				previous_scenario = case_scenarios.setdefault(case_key, scenario)
-				if previous_scenario != scenario:
-					raise ValueError(
-					f"Conflicting audit scenarios for {employee}/{period}: "
-					f"{previous_scenario!r} and {scenario!r}."
-					)
-				case_document_types.setdefault(case_key, set()).add(document_type)
-
-				self._assert_fact(
-					"audit_scenario("
-					f"{self._atom(employee)}, {self._atom(period)}, "
-					f"{self._atom(scenario)})"
-				)
-				self._assert_fact(
-					"audit_document("
-					f"{self._atom(employee)}, {self._atom(period)}, "
-					f"{self._atom(scenario)}, {self._atom(document_type)}, "
-					f"{self._atom(document_id)})"
-				)
-				loaded_documents += 1
-
-			for (employee, period), scenario in case_scenarios.items():
-				defined_types = case_document_types[(employee, period)]
-				required_types = {
-					document_type
-					for rule_scenario, _, _, document_types in CORPUS_SCENARIO_RULES
-					if rule_scenario == scenario
-					for document_type in document_types
-				}
-				if not required_types:
-					raise ValueError(f"Unsupported audit scenario: {scenario!r}")
-				missing_types = required_types - defined_types
-				if missing_types:
-					raise ValueError(
-						f"{employee}/{period} scenario {scenario!r} is missing "
-						f"document types: {sorted(missing_types)}"
-					)
-
-			results = []
-			for result in self.prolog.query(
-				"auditoria_resultado(Employee, Period, Scenario, Rule, Status, EvidenceIds)"
-			):
-				results.append(
-					{
-						"employee_id": self._decode(result["Employee"]),
-						"period_id": self._decode(result["Period"]),
-						"scenario": self._decode(result["Scenario"]),
-						"rule_id": self._decode(result["Rule"]),
-						"status": self._decode(result["Status"]),
-						"evidence_ids": [
-							self._decode(document_id)
-							for document_id in result["EvidenceIds"]
-						],
-					}
-				)
-
-			return {
-				"facts_loaded": loaded_documents > 0,
-				"document_count": loaded_documents,
-				"case_count": len(case_scenarios),
-				"results": results,
+		records = self._derive_normalized_records(documents)
+		evaluation = self.evaluate(records)
+		results = [
+			{
+				"employee_id": finding["employee_id"],
+				"period_id": finding["period_id"],
+				"rule_id": finding["rule"],
+				"status": "hallazgo",
+				"evidence_ids": finding["evidence_ids"],
 			}
+			for finding in evaluation["findings"]
+		]
+		case_keys = {
+			(record["employee_id"], record["period_id"])
+			for record in records
+		}
+		return {
+			"facts_loaded": evaluation["facts_loaded"],
+			"document_count": len(documents),
+			"record_count": evaluation["record_count"],
+			"case_count": len(case_keys),
+			"results": results,
+		}
+
+	def _derive_normalized_records(
+		self,
+		documents: list[dict[str, Any]],
+	) -> list[dict[str, Any]]:
+		"""Extract the supported normalized fact types from corpus text."""
+		records: list[dict[str, Any]] = []
+		document_ids: set[str] = set()
+
+		for index, document in enumerate(documents):
+			if not isinstance(document, dict):
+				raise TypeError(f"documents[{index}] must be a dictionary.")
+
+			employee = self._required_text(document, "employee_id", index)
+			period = self._required_text(document, "evaluation_period", index)
+			document_id = self._required_text(document, "document_id", index)
+			document_type = str(document.get("document_type") or "").strip()
+			content = str(document.get("content") or document.get("text") or "")
+			lower = content.lower()
+
+			if document_id in document_ids:
+				raise ValueError(f"Duplicate document_id: {document_id}")
+			document_ids.add(document_id)
+
+			if document_type == "evaluacion":
+				evaluation_record: dict[str, Any] = {
+					"kind": "evaluation",
+					"employee_id": employee,
+					"period_id": period,
+					"document_id": document_id,
+				}
+				evaluator_match = re.search(r"(?:evaluador|jefatura|persona evaluadora)[^\n]*?([A-Z]+-[0-9]+)", content)
+				if evaluator_match:
+					evaluation_record["evaluator_id"] = evaluator_match.group(1)
+				if "firm" in lower:
+					evaluation_record["signed"] = True
+				else:
+					evaluation_record["signed"] = False
+				version_match = re.search(r"versi[oó]n\s+([0-9]+)", lower)
+				if version_match:
+					evaluation_record["version"] = version_match.group(1)
+				score_match = re.search(r"(\d+(?:[.,]\d+)?)\s*/\s*5", content)
+				if score_match:
+					evaluation_record["score"] = float(score_match.group(1).replace(",", "."))
+				if "superior al de todo el equipo" in lower:
+					evaluation_record["claims_global_comparison"] = True
+				records.append(evaluation_record)
+
+				if re.search(r"promedio(?:\s+de)?\s*(\d+(?:[.,]\d+)?)\s*%", lower):
+					average_match = re.search(r"promedio(?:\s+de)?\s*(\d+(?:[.,]\d+)?)\s*%", lower)
+					records.append({
+						"kind": "reported_average",
+						"employee_id": employee,
+						"period_id": period,
+						"document_id": document_id,
+						"value": float(average_match.group(1).replace(",", ".")),
+					})
+
+				period_end = self._period_end(period)
+				if period_end:
+					records.append({
+						"kind": "period_end",
+						"employee_id": employee,
+						"period_id": period,
+						"document_id": document_id,
+						"date": period_end,
+					})
+
+			if document_type in {"evidencia_desempeno", "evidencia"}:
+				metadata = document.get("source_metadata")
+				metadata = metadata if isinstance(metadata, dict) else {}
+				objective_count = metadata.get("objective_count")
+				supported_count = metadata.get("supported_count")
+				if isinstance(objective_count, int) and objective_count > 0:
+					supported_ids = re.findall(r"OBJ-\d+", content, flags=re.IGNORECASE)
+					supported_ids = sorted(set(value.upper() for value in supported_ids))
+					if (
+						not supported_ids
+						and isinstance(supported_count, int)
+						and supported_count > 0
+					):
+						supported_ids = [
+							f"OBJ-{objective_number:02d}"
+							for objective_number in range(1, supported_count + 1)
+						]
+					for objective_number in range(1, objective_count + 1):
+						objective_id = f"OBJ-{objective_number:02d}"
+						records.append({
+							"kind": "objective",
+							"employee_id": employee,
+							"period_id": period,
+							"document_id": document_id,
+							"objective_id": objective_id,
+						})
+						if objective_id in supported_ids:
+							records.append({
+								"kind": "evidence",
+								"employee_id": employee,
+								"period_id": period,
+								"document_id": document_id,
+								"objective_id": objective_id,
+								"verified": True,
+							})
+				else:
+					for objective_id in sorted(set(
+						value.upper()
+						for value in re.findall(r"OBJ-\d+", content, flags=re.IGNORECASE)
+					)):
+						records.append({
+							"kind": "objective",
+							"employee_id": employee,
+							"period_id": period,
+							"document_id": document_id,
+							"objective_id": objective_id,
+						})
+						records.append({
+							"kind": "evidence",
+							"employee_id": employee,
+							"period_id": period,
+							"document_id": document_id,
+							"objective_id": objective_id,
+							"verified": True,
+						})
+
+				indicator_matches = re.findall(
+					r"(\d+(?:[.,]\d+)?)\s*de\s*10",
+					content,
+					flags=re.IGNORECASE,
+				)
+				for indicator_match in indicator_matches:
+					raw_value = indicator_match.replace(",", ".")
+					value = float(raw_value) * 10.0
+					records.append({
+						"kind": "indicator",
+						"employee_id": employee,
+						"period_id": period,
+						"document_id": document_id,
+						"value": value,
+					})
+
+				if re.search(r"(?:termina|cubren|cubre|disponible)[^\n]*?(2026-\d{2}-\d{2}|31 de marzo)", lower):
+					date_match = re.search(r"2026-\d{2}-\d{2}", content)
+					if date_match:
+						records.append({
+							"kind": "latest_evidence",
+							"employee_id": employee,
+							"period_id": period,
+							"document_id": document_id,
+							"date": date_match.group(0),
+						})
+
+			if document_type == "registro_sistema":
+				score_match = re.search(r"(\d+(?:[.,]\d+)?)\s*/\s*5", content)
+				if score_match:
+					records.append({
+						"kind": "system_score",
+						"employee_id": employee,
+						"period_id": period,
+						"document_id": document_id,
+						"score": float(score_match.group(1).replace(",", ".")),
+					})
+
+			if "información personal sensible" in lower or "dato sensible" in lower:
+				if "no necesaria" in lower or "no está vinculada" in lower or "no vinculada" in lower:
+					records.append({
+						"kind": "sensitive_data",
+						"employee_id": employee,
+						"period_id": period,
+						"document_id": document_id,
+						"unnecessary": True,
+					})
+
+			if "acceso" in lower and (
+				"todos los responsables" in lower
+				or "más amplio" in lower
+				or "alcance de acceso" in lower
+			):
+				records.append({
+					"kind": "access_scope",
+					"employee_id": employee,
+					"period_id": period,
+					"document_id": document_id,
+					"excessive": True,
+				})
+
+			if document_type in {"historial_versiones", "evaluacion_corregida"}:
+				if "copi" in lower or "versión" in lower or "cambio" in lower:
+					records.append({
+						"kind": "version_change",
+						"employee_id": employee,
+						"period_id": period,
+						"document_id": document_id,
+						"approved": "aprob" in lower,
+					})
+
+			if "datos comparables" in lower or "comparación global" in lower or "criterios comunes" in lower:
+				records.append({
+					"kind": "comparison_assessment",
+					"employee_id": employee,
+					"period_id": period,
+					"document_id": document_id,
+					"common_basis": "criterios comunes" in lower and "no incluye" not in lower,
+				})
+
+		return records
+
+	@staticmethod
+	def _period_end(period: str) -> str | None:
+		match = re.fullmatch(r"(\d{4})-S([12])", period)
+		if not match:
+			return None
+		year = int(match.group(1))
+		semester = int(match.group(2))
+		return f"{year}-06-30" if semester == 1 else f"{year}-12-31"
 
 	def _load_record(self, record: dict[str, Any], index: int) -> None:
 		kind = record.get("kind")

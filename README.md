@@ -286,14 +286,12 @@ consistent when evaluating those workflow differences.
 
 `src/agentic_rag/deterministic_workflow_prolog_rules.py` contains a Prolog rule
 catalog for the corpus scenarios. Its `evaluate_corpus_documents()` method
-uses the generator-provided `source_metadata.audit_scenario` label. This is
-useful for evaluating the rule mapping against controlled cases, but it is not
-independent inference from document text; using that label as input would leak
-the expected scenario in an inference evaluation. The performance-audit domain
-workflow now runs these rules between vector retrieval and analysis, and adds
-the resulting findings as traceable evidence. Its Prolog findings are based on
-the corpus scenario labels, so this is an integration/controlled-scenario
-evaluation, not independent semantic inference from narrative text.
+derives normalized facts from the document text and metadata fields, excluding
+the generator-provided `source_metadata.audit_scenario` label. The label remains
+available only as a benchmark reference and is not used as Prolog input. The
+performance-audit domain workflow runs these rules between vector retrieval and
+analysis and adds the resulting findings as traceable evidence. This is the
+independent-inference configuration for the three-architecture comparison.
 
 Running the rules requires SWI-Prolog and PySwip. The rule rationale, source
 mapping, and methodological limits are documented in

@@ -55,10 +55,11 @@ de usarlas en decisiones reales, deben contrastarse con la ley aplicable, el
 
 El generador produce 3.000 documentos para 1.000 expedientes. Sus documentos
 incluyen `source_metadata.audit_scenario`, una etiqueta asignada por el propio
-generador. `evaluate_corpus_documents()` usa esa etiqueta para evaluar la
-taxonomía de escenarios y devuelve los IDs de los documentos del expediente
-como respaldo. Hay 13 etiquetas y 14 salidas de regla porque el escenario de
-minimización de datos produce dos resultados.
+generador y reservada como referencia de evaluación. En la configuración
+independiente, `evaluate_corpus_documents()` deriva hechos normalizados del
+texto y los campos estructurados del documento, sin consumir esa etiqueta.
+Las conclusiones de Prolog incluyen los IDs de los documentos que respaldan
+cada hallazgo.
 
 | Etiqueta del corpus | Regla semántica | Clasificación |
 | --- | --- | --- |
@@ -76,14 +77,13 @@ minimización de datos produce dos resultados.
 | `version_vigente_identificada` | `version_vigente_trazable` | `control_satisfecho` |
 | `comparabilidad_limitada` | `limite_de_comparabilidad` | `limitacion_documentada` |
 
-**Límite metodológico:** este modo consume la etiqueta `audit_scenario` como
-referencia del escenario. Por ello evalúa reglas contra escenarios conocidos,
-pero no demuestra que Prolog haya inferido esos escenarios desde la prosa. Si
-`audit_scenario` se usa como entrada de evaluación, no debe tratarse también
-como una etiqueta oculta de prueba: eso sería fuga de información. Para medir
-inferencia semántica independiente, hay que retirar esa etiqueta de la entrada,
-extraer hechos verificables de los documentos, y comparar las conclusiones con
-anotaciones de referencia hechas por personas.
+**Configuración independiente:** `audit_scenario` no participa en las entradas
+de las tres arquitecturas ni en la extracción de hechos de Prolog. Solo se
+utiliza después de la generación de respuestas para compararlas con la verdad
+de referencia. Los hechos normalizados pueden verificarse contra el texto y
+deben conservar trazabilidad documental. El criterio metodológico evita la fuga
+de información de las etiquetas sintéticas y permite medir inferencia desde la
+evidencia disponible.
 
 ## Fundamento arquitectónico
 

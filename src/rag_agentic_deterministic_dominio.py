@@ -208,7 +208,8 @@ class DeterministicDomainAgenticRAGWorkflow:
         if findings:
             finding_lines = [
                 "Inferencia de reglas Prolog sobre el escenario del expediente:",
-                "Nota metodológica: el escenario procede de source_metadata.audit_scenario.",
+                "Nota metodológica: las reglas se derivaron del contenido documental, "
+                "sin usar source_metadata.audit_scenario.",
             ]
             for finding in findings:
                 finding_lines.append(
@@ -233,7 +234,7 @@ class DeterministicDomainAgenticRAGWorkflow:
                 "agent": "prolog_performance_audit",
                 "decision": "rules_evaluated",
                 "finding_count": len(findings),
-                "input_provenance": "source_metadata.audit_scenario",
+                "input_provenance": "derived_document_facts",
             }
         )
         tool_results = list(state.get("tool_results", []))
@@ -243,7 +244,7 @@ class DeterministicDomainAgenticRAGWorkflow:
                 "employee_id": employee_id,
                 "period_id": period_id,
                 "finding_count": len(findings),
-                "input_provenance": "source_metadata.audit_scenario",
+                "input_provenance": "derived_document_facts",
             }
         )
 

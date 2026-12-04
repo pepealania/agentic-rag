@@ -220,6 +220,11 @@ def main() -> None:
                     if question.get("employee_id")
                     else {}
                 ),
+                "period_id": (
+                    str(question["evaluation_period"])
+                    if question.get("evaluation_period")
+                    else None
+                ),
                 "retry_count": 0,
                 "step_count": 0,
                 "decision_log": [],

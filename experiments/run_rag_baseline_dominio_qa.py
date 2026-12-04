@@ -288,7 +288,17 @@ def main() -> None:
             ("original", question["question"]),
             ("paraphrase", question["paraphrased_question"]),
         ):
-            raw_result = rag.run(question["question_id"], query)
+            employee_id = question.get("employee_id")
+            employee_filter = (
+                (str(employee_id),)
+                if employee_id
+                else None
+            )
+            raw_result = rag.run(
+                question["question_id"],
+                query,
+                employee_filter_ids=employee_filter,
+            )
             result = qa.annotate_result(
                 raw_result,
                 question,

@@ -7,6 +7,39 @@ from agentic_rag.deterministic_workflow_prolog_rules import (
 )
 
 
+def test_normalized_fact_extraction_does_not_read_audit_scenario():
+    rules = DeterministicWorkflowPrologRules.__new__(
+        DeterministicWorkflowPrologRules
+    )
+
+    records = rules._derive_normalized_records(
+        [
+            {
+                "document_id": "DOC-EVAL",
+                "employee_id": "EMP-1",
+                "evaluation_period": "2026-S1",
+                "document_type": "evaluacion",
+                "content": "La evaluación firmada por EVAL-1 asigna 4.5/5.",
+                "source_metadata": {"audit_scenario": "calificaciones_discrepantes"},
+            },
+            {
+                "document_id": "DOC-SYSTEM",
+                "employee_id": "EMP-1",
+                "evaluation_period": "2026-S1",
+                "document_type": "registro_sistema",
+                "content": "El sistema conserva una calificación de 2.5/5.",
+                "source_metadata": {"audit_scenario": "etiqueta_sin_usar"},
+            },
+        ]
+    )
+
+    assert any(record["kind"] == "system_score" for record in records)
+    assert any(
+        record["kind"] == "evaluation" and record["score"] == 4.5
+        for record in records
+    )
+
+
 @pytest.mark.skipif(
     shutil.which("swipl") is None,
     reason="SWI-Prolog is not installed in this environment.",
@@ -72,3 +105,39 @@ def test_progress_gap_is_reported_only_when_observed_is_below_expected():
     finding = result["findings"][0]
     assert finding["rule"].startswith("avance_inferior_al_esperado")
     assert finding["evidence_ids"] == ["DOC-OBJ-BELOW", "DOC-BELOW"]
+
+
+@pytest.mark.skipif(
+    shutil.which("swipl") is None,
+    reason="SWI-Prolog is not installed in this environment.",
+)
+def test_evaluate_corpus_documents_ignores_audit_scenario_label():
+    pytest.importorskip("pyswip")
+    rules = DeterministicWorkflowPrologRules()
+
+    result = rules.evaluate_corpus_documents(
+        [
+            {
+                "document_id": "DOC-EVAL",
+                "employee_id": "EMP-1",
+                "evaluation_period": "2026-S1",
+                "document_type": "evaluacion",
+                "content": "La evaluación firmada por EVAL-1 asigna 4.5/5.",
+                "source_metadata": {"audit_scenario": "calificaciones_discrepantes"},
+            },
+            {
+                "document_id": "DOC-SYSTEM",
+                "employee_id": "EMP-1",
+                "evaluation_period": "2026-S1",
+                "document_type": "registro_sistema",
+                "content": "El sistema conserva una calificación de 2.5/5.",
+                "source_metadata": {"audit_scenario": "etiqueta_sin_usar"},
+            },
+        ]
+    )
+
+    assert result["facts_loaded"] is True
+    assert any(
+        finding["rule_id"] == "calificacion_discrepante"
+        for finding in result["results"]
+    )
