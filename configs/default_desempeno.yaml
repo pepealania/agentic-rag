@@ -24,7 +24,8 @@ retrieval:
 
 pipeline:
   max_iterations: 10
-
+  max_retries: 2
+  
 adaptive:
   max_steps: 12
   max_retries: 2

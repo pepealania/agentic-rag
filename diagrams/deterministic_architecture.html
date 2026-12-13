@@ -1,0 +1,260 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arquitectura RAG Agéntica Determinista</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 30px 15px;
+  background: white;
+  font-family: Arial, sans-serif;
+}
+
+.container {
+  max-width: 700px;
+  margin: auto;
+}
+
+svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.node {
+  fill: white;
+  stroke-width: 2.5;
+}
+
+.title-node, .validator-node {
+  stroke: #3478f6;
+  stroke-width: 3;
+}
+
+.agent-node { stroke: #9654f5; }
+
+.prolog-node {
+  stroke: #e49a23;
+  fill: #fffaf0;
+}
+
+.conditional-node {
+  stroke: #f59e0b;
+  fill: #fffaf0;
+}
+
+.retry-node {
+  stroke: #ff5b5b;
+  fill: #fff5f5;
+}
+
+.final-node {
+  stroke: #26c98a;
+  fill: #f0fff7;
+}
+
+.node-title {
+  font-size: 16px;
+  font-weight: bold;
+  fill: #263449;
+  text-anchor: middle;
+}
+
+.node-subtitle {
+  font-size: 11px;
+  fill: #64748b;
+  text-anchor: middle;
+}
+
+.flow {
+  fill: none;
+  stroke: #aab2bf;
+  stroke-width: 2.5;
+  marker-end: url(#arrow);
+  stroke-linejoin: round;
+}
+
+.return-flow {
+  fill: none;
+  stroke: #e05252;
+  stroke-width: 2.8;
+  marker-end: url(#returnArrow);
+  stroke-linejoin: round;
+}
+
+.edge-label {
+  font-size: 12px;
+  fill: #64748b;
+  text-anchor: middle;
+}
+
+.return-label {
+  font-size: 12px;
+  fill: #d94848;
+  font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<svg viewBox="0 0 700 1120"
+     xmlns="http://www.w3.org/2000/svg">
+
+<defs>
+  <marker id="arrow" markerWidth="10" markerHeight="10"
+          refX="8" refY="3" orient="auto">
+    <path d="M0,0 L0,6 L9,3 Z" fill="#aab2bf"/>
+  </marker>
+
+  <marker id="returnArrow" markerWidth="10" markerHeight="10"
+          refX="8" refY="3" orient="auto">
+    <path d="M0,0 L0,6 L9,3 Z" fill="#e05252"/>
+  </marker>
+</defs>
+
+<!-- Título -->
+<rect class="node title-node" x="215" y="25"
+      width="270" height="65" rx="10"/>
+
+<text class="node-title" x="350" y="64">
+  RAG Agéntico Determinista
+</text>
+
+<!-- Flecha al agente de evidencia -->
+<path class="flow" d="M350 90 V145"/>
+
+<!-- Agente de evidencia -->
+<rect class="node agent-node" x="190" y="150"
+      width="320" height="85" rx="10"/>
+
+<text class="node-title" x="350" y="183">
+  Agente de Evidencia
+</text>
+<text class="node-subtitle" x="350" y="207">
+  Recuperación de documentos y fragmentos relevantes
+</text>
+
+<!-- Flecha al razonamiento Prolog -->
+<path class="flow" d="M350 235 V295"/>
+
+<!-- Prolog -->
+<rect class="node prolog-node" x="190" y="300"
+      width="320" height="100" rx="10"/>
+
+<text class="node-title" x="350" y="338">
+  Razonamiento Prolog
+</text>
+<text class="node-subtitle" x="350" y="363">
+  Inferencia simbólica y evaluación de reglas
+</text>
+<text class="node-subtitle" x="350" y="381">
+  Incorporación de hallazgos a la evidencia recuperada
+</text>
+
+<!-- Flecha al analista -->
+<path class="flow" d="M350 400 V465"/>
+
+<text class="edge-label" x="480" y="437">
+  Evidencia enriquecida
+</text>
+
+<!-- Agente analista -->
+<rect class="node agent-node" x="190" y="470"
+      width="320" height="100" rx="10"/>
+
+<text class="node-title" x="350" y="508">
+  Agente Analista
+</text>
+<text class="node-subtitle" x="350" y="534">
+  Construcción del prompt enriquecido y llamada al LLM
+</text>
+<text class="node-subtitle" x="350" y="551">
+  Análisis de evidencias y generación de respuesta
+</text>
+
+<!-- Flecha al validador -->
+<path class="flow" d="M350 570 V635"/>
+
+<!-- Validador -->
+<rect class="node validator-node" x="190" y="640"
+      width="320" height="85" rx="10"/>
+
+<text class="node-title" x="350" y="675">
+  Validador de Respuestas
+</text>
+<text class="node-subtitle" x="350" y="699">
+  Validación de la respuesta y las evidencias
+</text>
+
+<!-- Flecha a decisión -->
+<path class="flow" d="M350 725 V790"/>
+
+<!-- Decisión condicional -->
+<rect class="node conditional-node" x="190" y="795"
+      width="320" height="85" rx="10"/>
+
+<text class="node-title" x="350" y="830">
+  Decisión Condicional
+</text>
+<text class="node-subtitle" x="350" y="854">
+  ¿Validación correcta? ¿Quedan reintentos?
+</text>
+
+<!-- Ramificaciones -->
+<path class="flow" d="M350 880 L190 955"/>
+<path class="flow" d="M350 880 L510 955"/>
+
+<text class="edge-label" x="230" y="915">
+  No / Reintentar
+</text>
+<text class="edge-label" x="465" y="915">
+  Sí / Finalizar
+</text>
+
+<!-- Reintentar -->
+<rect class="node retry-node" x="95" y="960"
+      width="190" height="85" rx="10"/>
+
+<text class="node-title" x="190" y="995">
+  Reintentar
+</text>
+<text class="node-subtitle" x="190" y="1019">
+  Preparar nueva iteración
+</text>
+
+<!-- Finalizar -->
+<rect class="node final-node" x="415" y="960"
+      width="190" height="85" rx="10"/>
+
+<text class="node-title" x="510" y="995">
+  Finalizar
+</text>
+<text class="node-subtitle" x="510" y="1019">
+  Devolver respuesta final
+</text>
+
+<!-- Flecha de retorno: Reintentar al Agente de Evidencia -->
+<path class="return-flow"
+      d="M95 1002 H35 V192 H185"/>
+
+<text class="return-label"
+      x="20" y="625"
+      transform="rotate(-90 20 625)"
+      text-anchor="middle">
+  Reintentar → Recuperar nuevamente
+</text>
+
+</svg>
+</div>
+
+</body>
+</html>

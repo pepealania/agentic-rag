@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arquitectura RAG Agéntica Adaptativa</title>
+
+<style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, Helvetica, Arial, sans-serif;
+  background: #ffffff;
+  color: #1f2937;
+  padding: 25px;
+}
+
+.diagram-wrapper {
+  width: 1200px;
+  max-width: 100%;
+  margin: auto;
+  text-align: center;
+}
+
+.diagram-title {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.diagram-subtitle {
+  font-size: 12px;
+  color: #64748b;
+  margin-bottom: 22px;
+}
+
+.canvas {
+  position: relative;
+  width: 1200px;
+  height: 1180px;
+  margin: auto;
+}
+
+.connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.edge {
+  fill: none;
+  stroke: #9ca3af;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.return-edge {
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
+  stroke-linejoin: round;
+}
+
+.retry-edge {
+  fill: none;
+  stroke: #e11d48;
+  stroke-width: 2.1;
+  stroke-linejoin: round;
+}
+
+/* Etiquetas de las conexiones */
+.edge-label {
+  font-size: 11px;
+  fill: #64748b;
+  font-family: inherit;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+
+.retry-label {
+  fill: #e11d48;
+  font-weight: 600;
+}
+
+.node {
+  position: absolute;
+  z-index: 1;
+  background: white;
+  border: 2px solid #3b82f6;
+  border-radius: 11px;
+  padding: 13px;
+  box-shadow: 0 2px 5px rgba(0,0,0,.05);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.node-header {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #1f2937;
+}
+
+.node-sub {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 5px;
+  line-height: 1.4;
+}
+
+.subblocks {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 11px;
+}
+
+.subblock {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #334155;
+  text-align: left;
+}
+
+.subblock strong {
+  display: block;
+  color: #263449;
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.subblock small {
+  color: #64748b;
+  font-size: 10px;
+}
+
+.border-blue   { border-color: #3b82f6; }
+.border-purple { border-color: #8b5cf6; }
+.border-yellow { border-color: #eab308; }
+.border-red    { border-color: #e11d48; }
+.border-teal   { border-color: #14b8a6; }
+
+.blue-sub {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.purple-sub {
+  background: #f5f0ff;
+  border-color: #ddd6fe;
+}
+
+.yellow-sub {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.red-sub {
+  background: #fff1f2;
+  border-color: #fecdd3;
+}
+
+.teal-sub {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+/* Posiciones de los nodos principales */
+
+#node-start {
+  left: 470px;
+  top: 15px;
+  width: 260px;
+  height: 75px;
+}
+
+#node-coordinator {
+  left: 350px;
+  top: 135px;
+  width: 500px;
+  height: 190px;
+}
+
+#node-routing {
+  left: 420px;
+  top: 390px;
+  width: 360px;
+  height: 145px;
+}
+
+#node-evidence {
+  left: 40px;
+  top: 650px;
+  width: 340px;
+  height: 215px;
+}
+
+#node-analyst {
+  left: 430px;
+  top: 650px;
+  width: 340px;
+  height: 190px;
+}
+
+#node-validator {
+  left: 820px;
+  top: 650px;
+  width: 340px;
+  height: 190px;
+}
+
+#node-retry-retrieval {
+  left: 90px;
+  top: 960px;
+  width: 300px;
+  height: 100px;
+}
+
+#node-retry-analysis {
+  left: 450px;
+  top: 960px;
+  width: 300px;
+  height: 100px;
+}
+
+#node-finalize {
+  left: 810px;
+  top: 960px;
+  width: 300px;
+  height: 100px;
+}
+
+#node-end {
+  left: 850px;
+  top: 1090px;
+  width: 220px;
+  height: 65px;
+}
+
+.caption {
+  margin-top: 20px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 17px;
+  color: #111827;
+}
+
+.legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-top: 18px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-color {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+@media(max-width: 700px) {
+  body {
+    padding: 12px;
+    overflow-x: auto;
+  }
+
+  .diagram-wrapper {
+    min-width: 1200px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<div class="diagram-wrapper">
+
+  <div class="diagram-title">
+    Arquitectura RAG Agéntica Adaptativa
+  </div>
+
+  <div class="diagram-subtitle">
+    Orquestación determinista, recuperación de evidencias,
+    análisis mediante LLM y ejecución adaptativa
+  </div>
+
+  <div class="canvas">
+
+    <svg class="connectors" viewBox="0 0 1200 1180">
+
+      <defs>
+        <marker id="arrow"
+          viewBox="0 0 10 10"
+          refX="9" refY="5"
+          markerWidth="8" markerHeight="8"
+          orient="auto">
+          <path d="M1 1 L9 5 L1 9 Z"
+            fill="#ffffff"
+            stroke="#9ca3af"
+            stroke-width="1.3"/>
+        </marker>
+
+        <marker id="returnArrow"
+          viewBox="0 0 10 10"
+          refX="9" refY="5"
+          markerWidth="8" markerHeight="8"
+          orient="auto">
+          <path d="M1 1 L9 5 L1 9 Z"
+            fill="#ffffff"
+            stroke="#64748b"
+            stroke-width="1.3"/>
+        </marker>
+
+        <marker id="retryArrow"
+          viewBox="0 0 10 10"
+          refX="9" refY="5"
+          markerWidth="8" markerHeight="8"
+          orient="auto">
+          <path d="M1 1 L9 5 L1 9 Z"
+            fill="#ffffff"
+            stroke="#e11d48"
+            stroke-width="1.3"/>
+        </marker>
+      </defs>
+
+      <!-- INICIO -> COORDINADOR ADAPTATIVO -->
+
+      <path class="edge"
+        d="M600 90 V133"
+        marker-end="url(#arrow)"/>
+
+      <!-- COORDINADOR -> ENRUTAMIENTO DINÁMICO -->
+
+      <path class="edge"
+        d="M600 325 V388"
+        marker-end="url(#arrow)"/>
+
+      <!-- ENRUTAMIENTO -> BLOQUES OPERATIVOS -->
+
+      <path class="edge"
+        d="M600 535 V585 H210 V648"
+        marker-end="url(#arrow)"/>
+
+      <path class="edge"
+        d="M600 535 V648"
+        marker-end="url(#arrow)"/>
+
+      <path class="edge"
+        d="M600 585 H990 V648"
+        marker-end="url(#arrow)"/>
+
+      <!-- ETIQUETAS DE LAS CONEXIONES -->
+
+      <text class="edge-label" x="245" y="570">Recuperar</text>
+      <text class="edge-label" x="600" y="570">Analizar</text>
+      <text class="edge-label" x="990" y="570">Validar</text>
+
+      <!-- BLOQUES OPERATIVOS -> COORDINADOR -->
+
+      <path class="return-edge"
+        d="M210 650 V610 H15 V230 H348"
+        marker-end="url(#returnArrow)"/>
+
+      <path class="return-edge"
+        d="M600 650 V345 H600 V327"
+        marker-end="url(#returnArrow)"/>
+
+      <path class="return-edge"
+        d="M990 650 V610 H1185 V230 H852"
+        marker-end="url(#returnArrow)"/>
+
+      <!-- ETIQUETAS DE ESTADO ACTUALIZADO -->
+
+      <text class="edge-label" x="40" y="590"
+        transform="rotate(-90 40 590)">
+        Estado actualizado
+      </text>
+
+      <text class="edge-label" x="1155" y="590"
+        transform="rotate(-90 1155 590)">
+        Estado actualizado
+      </text>
+
+      <!-- ENRUTAMIENTO -> REINTENTO DE RECUPERACIÓN -->
+
+      <path class="retry-edge"
+        d="M420 465 H20 V1010 H88"
+        marker-end="url(#retryArrow)"/>
+
+      <text class="edge-label retry-label"
+        x="43" y="855"
+        transform="rotate(-90 43 855)">
+        retry_retrieval
+      </text>
+
+      <!-- ENRUTAMIENTO -> REINTENTO DE ANÁLISIS -->
+
+      <path class="retry-edge"
+        d="M600 535 V957"
+        marker-end="url(#retryArrow)"/>
+
+      <text class="edge-label retry-label" x="645" y="925">
+        retry_analysis
+      </text>
+
+      <!-- REINTENTO DE RECUPERACIÓN -> AGENTE DE EVIDENCIAS -->
+
+      <path class="retry-edge"
+        d="M240 960 V885 H210 V867"
+        marker-end="url(#retryArrow)"/>
+
+      <!-- REINTENTO DE ANÁLISIS -> AGENTE ANALISTA -->
+
+      <path class="retry-edge"
+        d="M600 960 V842"
+        marker-end="url(#retryArrow)"/>
+
+      <!-- ENRUTAMIENTO -> FINALIZACIÓN -->
+
+      <path class="edge"
+        d="M780 465 H1180 V1010 H1112"
+        marker-end="url(#arrow)"/>
+
+      <text class="edge-label" x="1150" y="855"
+        transform="rotate(-90 1150 855)">
+        Finalizar
+      </text>
+
+      <!-- FINALIZACIÓN -> FIN -->
+
+      <path class="edge"
+        d="M960 1060 V1088"
+        marker-end="url(#arrow)"/>
+
+    </svg>
+
+    <!-- INICIO -->
+
+    <div id="node-start" class="node border-blue">
+      <div class="node-header">
+        RAG Agéntico Adaptativo
+      </div>
+      <div class="node-sub">
+        Inicialización del flujo de trabajo
+      </div>
+    </div>
+
+    <!-- COORDINADOR ADAPTATIVO -->
+
+    <div id="node-coordinator" class="node border-yellow">
+
+      <div class="node-header">
+        Coordinador Adaptativo
+      </div>
+
+      <div class="node-sub">
+        Componente de orquestación determinista
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock yellow-sub">
+          <strong>1. Evaluación del estado actual de la tarea</strong>
+          <small>
+            Lee las evidencias, la respuesta, los resultados
+            de validación, los contadores de reintentos
+            y los límites de ejecución.
+          </small>
+        </div>
+
+        <div class="subblock yellow-sub">
+          <strong>2. Toma de decisiones adaptativa</strong>
+          <small>
+            AdaptiveCoordinator.decide(state) selecciona
+            recuperar, analizar, validar, reintentar o finalizar.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ENRUTAMIENTO DINÁMICO -->
+
+    <div id="node-routing" class="node border-yellow">
+
+      <div class="node-header">
+        Enrutamiento Dinámico
+      </div>
+
+      <div class="node-sub">
+        Ejecución condicional de LangGraph
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock yellow-sub">
+          <strong>route()</strong>
+          <small>
+            Lee la ruta seleccionada por el coordinador.
+          </small>
+        </div>
+
+        <div class="subblock yellow-sub">
+          <strong>Aristas condicionales</strong>
+          <small>
+            Dirigen la ejecución hacia el nodo seleccionado
+            del flujo de trabajo.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- AGENTE DE EVIDENCIAS -->
+
+    <div id="node-evidence" class="node border-purple">
+
+      <div class="node-header">
+        Agente de Evidencias
+      </div>
+
+      <div class="node-sub">
+        Recuperación de documentos
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock purple-sub">
+          <strong>1. Recuperación de evidencias</strong>
+          <small>
+            EvidenceAgent.run(state) recupera fragmentos
+            relevantes de documentos desde el VectorStore
+            (almacén vectorial).
+          </small>
+        </div>
+
+        <div class="subblock blue-sub">
+          <strong>2. Evaluación de la suficiencia de evidencias</strong>
+          <small>
+            Cuenta los fragmentos recuperados y los compara
+            con el umbral sufficient_evidence.
+          </small>
+        </div>
+
+        <div class="subblock purple-sub">
+          <strong>3. Actualización del estado</strong>
+          <small>
+            Almacena retrieved_chunks, evidence_sufficient,
+            retrieval_attempts y tool_results.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- AGENTE ANALISTA -->
+
+    <div id="node-analyst" class="node border-purple">
+
+      <div class="node-header">
+        Agente Analista
+      </div>
+
+      <div class="node-sub">
+        Generación de respuestas basada en LLM
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock purple-sub">
+          <strong>1. Preparación del contexto</strong>
+          <small>
+            Utiliza la pregunta y las evidencias recuperadas
+            del estado compartido.
+          </small>
+        </div>
+
+        <div class="subblock purple-sub">
+          <strong>2. Construcción del prompt enriquecido</strong>
+          <small>
+            Prepara el prompt para realizar un análisis
+            fundamentado en las evidencias.
+          </small>
+        </div>
+
+        <div class="subblock purple-sub">
+          <strong>3. Invocación del LLM</strong>
+          <small>
+            AnalystAgent.run(state) genera la respuesta.
+          </small>
+        </div>
+
+        <div class="subblock blue-sub">
+          <strong>4. Actualización del estado</strong>
+          <small>
+            Almacena answer, analysis_attempts y tool_results.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- VALIDADOR DE RESPUESTAS -->
+
+    <div id="node-validator" class="node border-blue">
+
+      <div class="node-header">
+        Validador de Respuestas
+      </div>
+
+      <div class="node-sub">
+        Validación de respuestas y evidencias
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock blue-sub">
+          <strong>1. Ejecución de la validación</strong>
+          <small>
+            AnswerValidator.run(state) comprueba
+            la respuesta generada.
+          </small>
+        </div>
+
+        <div class="subblock blue-sub">
+          <strong>2. Resultado de la validación</strong>
+          <small>
+            Determina validation_passed y validation_errors.
+          </small>
+        </div>
+
+        <div class="subblock blue-sub">
+          <strong>3. Suficiencia de la respuesta</strong>
+          <small>
+            Establece answer_sufficient según el éxito
+            de la validación.
+          </small>
+        </div>
+
+        <div class="subblock blue-sub">
+          <strong>4. Actualización del estado</strong>
+          <small>
+            Actualiza validation_attempts y devuelve
+            el estado de validación al coordinador.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- REINTENTO DE RECUPERACIÓN -->
+
+    <div id="node-retry-retrieval" class="node border-red">
+
+      <div class="node-header">
+        Reintento de Recuperación
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock red-sub">
+          <strong>retry_retrieval()</strong>
+          <small>
+            Incrementa retry_count y registra retry_history.
+          </small>
+        </div>
+
+        <div class="subblock red-sub">
+          <strong>Siguiente: Agente de Evidencias</strong>
+          <small>
+            Ejecuta nuevamente la recuperación.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- REINTENTO DE ANÁLISIS -->
+
+    <div id="node-retry-analysis" class="node border-red">
+
+      <div class="node-header">
+        Reintento de Análisis
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock red-sub">
+          <strong>retry_analysis()</strong>
+          <small>
+            Incrementa retry_count y registra retry_history.
+          </small>
+        </div>
+
+        <div class="subblock red-sub">
+          <strong>Restablecer la validación anterior</strong>
+          <small>
+            Elimina los errores de validación anteriores
+            y restablece el estado de validación.
+          </small>
+        </div>
+
+        <div class="subblock red-sub">
+          <strong>Siguiente: Agente Analista</strong>
+          <small>
+            Genera una nueva respuesta utilizando
+            las evidencias disponibles.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- FINALIZACIÓN -->
+
+    <div id="node-finalize" class="node border-teal">
+
+      <div class="node-header">
+        Terminación y Finalización
+      </div>
+
+      <div class="subblocks">
+
+        <div class="subblock teal-sub">
+          <strong>finalize()</strong>
+          <small>
+            Registra la decisión final, los pasos de ejecución,
+            los intentos y el historial de decisiones.
+          </small>
+        </div>
+
+        <div class="subblock teal-sub">
+          <strong>Devolver el estado final</strong>
+          <small>
+            Completa la ejecución del flujo de trabajo.
+          </small>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- FIN -->
+
+    <div id="node-end" class="node border-teal">
+      <div class="node-header">
+        FIN
+      </div>
+      <div class="node-sub">
+        Flujo de trabajo completado
+      </div>
+    </div>
+
+  </div>
+
+  <!-- LEYENDA -->
+
+  <div class="legend">
+
+    <div class="legend-item">
+      <span class="legend-color" style="background:#8b5cf6"></span>
+      Ejecución de agentes
+    </div>
+
+    <div class="legend-item">
+      <span class="legend-color" style="background:#eab308"></span>
+      Orquestación determinista
+    </div>
+
+    <div class="legend-item">
+      <span class="legend-color" style="background:#3b82f6"></span>
+      Evaluación y validación
+    </div>
+
+    <div class="legend-item">
+      <span class="legend-color" style="background:#e11d48"></span>
+      Operaciones de reintento
+    </div>
+
+    <div class="legend-item">
+      <span class="legend-color" style="background:#14b8a6"></span>
+      Finalización
+    </div>
+
+  </div>
+
+  <div class="caption">
+    Figura 4.4: Componentes internos y flujo de control adaptativo
+    de la arquitectura RAG Agéntica Adaptativa.
+  </div>
+
+</div>
+
+</body>
+</html>
