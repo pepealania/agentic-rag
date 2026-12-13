@@ -38,14 +38,16 @@ from pathlib import Path
 from typing import Any
 
 import faiss
-import numpy as np
 from openai import OpenAI
-from sentence_transformers import SentenceTransformer
 
-from agentic_rag.hybrid_retrieval import (
-    build_bm25_index,
-    rank_retrieval_indices,
+from agentic_rag.chunking import chunk_document_by_words
+from agentic_rag.domain_corpus import (
+    chunk_domain_documents,
+    load_domain_documents,
 )
+from agentic_rag.embeddings import EmbeddingModel
+from agentic_rag.retrieval import VectorStore
+from agentic_rag.schemas import Chunk, Document
 
 
 class RAGBaseline:
@@ -216,8 +218,13 @@ class RAGBaseline:
         # EMBEDDING MODEL
         # ----------------------------------------------------
 
-        self.embedding_model = SentenceTransformer(
+        self.embedding_model = EmbeddingModel(
             self.embedding_model_name
+        )
+        self.vector_store = VectorStore(
+            self.embedding_model,
+            search_mode=self.search_mode,
+            filter_by_employee=self.filter_by_employee,
         )
 
         # ----------------------------------------------------
@@ -226,6 +233,7 @@ class RAGBaseline:
 
         self.documents: list[dict[str, Any]] = []
         self.chunks: list[dict[str, Any]] = []
+        self.chunk_documents: list[Chunk] = []
         self.index: faiss.Index | None = None
         self.bm25_index = None
 
@@ -249,88 +257,9 @@ class RAGBaseline:
         """
 
         root_path = Path(path)
-
-        if not root_path.exists():
-            raise FileNotFoundError(
-                f"Document path does not exist: {root_path}"
-            )
-
-        if not root_path.is_dir():
-            raise NotADirectoryError(
-                f"Expected a directory: {root_path}"
-            )
-
-        documents: list[dict[str, Any]] = []
-
-        jsonl_files = sorted(
-            root_path.rglob("*.jsonl")
-        )
-
-        if not jsonl_files:
-            raise FileNotFoundError(
-                f"No .jsonl files found under: {root_path}"
-            )
-
-        for filepath in jsonl_files:
-
-            with filepath.open(
-                "r",
-                encoding="utf-8",
-            ) as f:
-
-                for line_number, line in enumerate(
-                    f,
-                    start=1,
-                ):
-
-                    line = line.strip()
-
-                    if not line:
-                        continue
-
-                    try:
-                        document = json.loads(line)
-                    except json.JSONDecodeError as exc:
-                        raise ValueError(
-                            f"Invalid JSON in "
-                            f"{filepath}:{line_number}"
-                        ) from exc
-
-                    if not isinstance(
-                        document,
-                        dict,
-                    ):
-                        raise ValueError(
-                            f"Expected JSON object in "
-                            f"{filepath}:{line_number}"
-                        )
-
-                    document_id = document.get(
-                        "document_id"
-                    )
-
-                    content = document.get(
-                        "content"
-                    )
-
-                    if not document_id:
-                        raise ValueError(
-                            f"Missing document_id in "
-                            f"{filepath}:{line_number}"
-                        )
-
-                    if content is None:
-                        raise ValueError(
-                            f"Missing content in "
-                            f"{filepath}:{line_number}"
-                        )
-
-                    documents.append(
-                        document
-                    )
-
-        self.documents = documents
-
+        if root_path.exists() and not root_path.is_dir():
+            raise NotADirectoryError(f"Expected a directory: {root_path}")
+        self.documents = load_domain_documents(root_path)
         return self.documents
 
     # ========================================================
@@ -347,55 +276,19 @@ class RAGBaseline:
         Split text into overlapping word-based chunks.
         """
 
-        if not isinstance(text, str):
-            text = str(text)
-
-        if chunk_size <= 0:
-            raise ValueError(
-                "chunk_size must be greater than zero."
+        document = Document(
+            document_id="chunk_text",
+            source="",
+            text=str(text),
+        )
+        return [
+            chunk.text
+            for chunk in chunk_document_by_words(
+                document,
+                chunk_size=chunk_size,
+                chunk_overlap=overlap,
             )
-
-        if overlap < 0:
-            raise ValueError(
-                "overlap cannot be negative."
-            )
-
-        if overlap >= chunk_size:
-            raise ValueError(
-                "overlap must be smaller than chunk_size."
-            )
-
-        words = text.split()
-
-        if not words:
-            return []
-
-        chunks: list[str] = []
-
-        start = 0
-
-        step = chunk_size - overlap
-
-        while start < len(words):
-
-            end = min(
-                start + chunk_size,
-                len(words),
-            )
-
-            chunk = " ".join(
-                words[start:end]
-            )
-
-            if chunk:
-                chunks.append(chunk)
-
-            if end >= len(words):
-                break
-
-            start += step
-
-        return chunks
+        ]
 
     def build_chunks(
         self,
@@ -410,41 +303,25 @@ class RAGBaseline:
                 "Call load_documents() first."
             )
 
-        self.chunks = []
-
-        for document in self.documents:
-
-            document_id = document.get(
-                "document_id"
-            )
-
-            content = document.get(
-                "content",
-                "",
-            )
-
-            text_chunks = self.chunk_text(
-                content,
-                self.chunk_size,
-                self.chunk_overlap,
-            )
-
-            for chunk_index, text in enumerate(
-                text_chunks
-            ):
-
-                self.chunks.append(
-                    {
-                        "document_id": document_id,
-                        "chunk_id": (
-                            f"{document_id}_chunk_"
-                            f"{chunk_index:04d}"
-                        ),
-                        "chunk_index": chunk_index,
-                        "content": text,
-                        "metadata": document,
-                    }
-                )
+        self.chunk_documents = chunk_domain_documents(
+            self.documents,
+            chunk_size=self.chunk_size,
+            chunk_overlap=self.chunk_overlap,
+        )
+        metadata_by_document_id = {
+            document["document_id"]: document
+            for document in self.documents
+        }
+        self.chunks = [
+            {
+                "document_id": chunk.document_id,
+                "chunk_id": chunk.chunk_id,
+                "chunk_index": chunk.chunk_index,
+                "content": chunk.text,
+                "metadata": metadata_by_document_id[chunk.document_id],
+            }
+            for chunk in self.chunk_documents
+        ]
 
         if not self.chunks:
             raise RuntimeError(
@@ -473,61 +350,11 @@ class RAGBaseline:
                 "Call build_chunks() first."
             )
 
-        texts = [
-            chunk["content"]
-            for chunk in self.chunks
-        ]
-
-        embeddings = self.embedding_model.encode(
-            texts,
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-            show_progress_bar=True,
-        )
-
-        embeddings = np.asarray(
-            embeddings,
-            dtype=np.float32,
-        )
-
-        # Handle the one-chunk case safely.
-        if embeddings.ndim == 1:
-            embeddings = embeddings.reshape(
-                1,
-                -1,
-            )
-
-        if embeddings.ndim != 2:
-            raise RuntimeError(
-                "Embedding model returned an invalid "
-                f"shape: {embeddings.shape}"
-            )
-
-        if embeddings.shape[0] != len(
-            self.chunks
-        ):
-            raise RuntimeError(
-                "Number of embeddings does not match "
-                "number of chunks."
-            )
-
-        dimension = embeddings.shape[1]
-
-        if dimension <= 0:
-            raise RuntimeError(
-                "Embedding dimension is invalid."
-            )
-
-        self.index = faiss.IndexFlatIP(
-            dimension
-        )
-
-        self.index.add(
-            embeddings
-        )
-        self.bm25_index = build_bm25_index(
-            [chunk["content"] for chunk in self.chunks]
-        )
+        self.vector_store.build(self.chunk_documents)
+        self.index = self.vector_store.index
+        self.bm25_index = self.vector_store.bm25_index
+        if self.index is None:
+            raise RuntimeError("Vector store did not build a FAISS index.")
 
         return self.index
 
@@ -558,50 +385,22 @@ class RAGBaseline:
         if not self.chunks:
             return []
 
-        query_embedding = self.embedding_model.encode(
-            [query],
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )
-        query_embedding = np.asarray(
-            query_embedding,
-            dtype=np.float32,
-        )
-        if query_embedding.ndim == 1:
-            query_embedding = query_embedding.reshape(1, -1)
-
-        scores, indices = self.index.search(
-            query_embedding,
-            len(self.chunks),
-        )
-        dense_scores = np.full(
-            len(self.chunks),
-            -np.inf,
-            dtype=np.float32,
-        )
-        valid_indices = indices[0] >= 0
-        dense_scores[indices[0][valid_indices]] = scores[0][valid_indices]
-        ranked_indices = rank_retrieval_indices(
+        retrieved_chunks = self.vector_store.search(
             query,
-            dense_scores,
-            self.bm25_index,
-            [
-                chunk.get("metadata", {}).get("employee_id")
-                for chunk in self.chunks
-            ],
-            self.top_k,
-            search_mode=self.search_mode,
-            filter_by_employee=self.filter_by_employee,
+            top_k=self.top_k,
             employee_filter_ids=employee_filter_ids,
         )
 
+        chunks_by_position = {
+            (chunk["document_id"], chunk["chunk_index"]): chunk
+            for chunk in self.chunks
+        }
         results: list[dict[str, Any]] = []
-
-        for index in ranked_indices:
-            chunk = self.chunks[index].copy()
-            chunk["score"] = float(dense_scores[index])
-
+        for retrieved_chunk in retrieved_chunks:
+            chunk = chunks_by_position[
+                (retrieved_chunk.document_id, retrieved_chunk.chunk_index)
+            ].copy()
+            chunk["score"] = retrieved_chunk.score
             results.append(
                 chunk
             )

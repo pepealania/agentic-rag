@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -8,14 +7,17 @@ import yaml
 from langgraph.graph import END, START, StateGraph
 
 from agentic_rag.analyst import AnalystAgent
-from agentic_rag.chunking import chunk_document_by_words
+from agentic_rag.domain_corpus import (
+    chunk_domain_documents,
+    load_domain_documents,
+)
 from agentic_rag.embeddings import EmbeddingModel
 from agentic_rag.evidence import EvidenceAgent
 from agentic_rag.retrieval import VectorStore
 from agentic_rag.deterministic_workflow_prolog_rules import (
     DeterministicWorkflowPrologRules,
 )
-from agentic_rag.schemas import Chunk, Document, Question, RetrievedChunk
+from agentic_rag.schemas import Question, RetrievedChunk
 from agentic_rag.state import AgentState
 from agentic_rag.validation import AnswerValidator
 
@@ -101,7 +103,8 @@ class DeterministicDomainAgenticRAGWorkflow:
                 retrieval_config.get("filter_by_employee", False)
             ),
         )
-        chunks = self._load_corpus_chunks(
+        chunks = chunk_domain_documents(
+            self.corpus_documents,
             chunk_size=int(retrieval_config.get("chunk_size", 500)),
             chunk_overlap=int(retrieval_config.get("chunk_overlap", 50)),
         )
@@ -109,63 +112,7 @@ class DeterministicDomainAgenticRAGWorkflow:
         return vector_store
 
     def _load_corpus_documents(self, corpus_dir: Path) -> list[dict[str, Any]]:
-        if not corpus_dir.exists():
-            raise FileNotFoundError(f"Domain corpus directory does not exist: {corpus_dir}")
-
-        documents: list[dict[str, Any]] = []
-        for jsonl_path in sorted(corpus_dir.rglob("*.jsonl")):
-            with jsonl_path.open("r", encoding="utf-8") as file:
-                for line_number, line in enumerate(file, start=1):
-                    content = line.strip()
-                    if not content:
-                        continue
-
-                    try:
-                        record = json.loads(content)
-                    except json.JSONDecodeError as exc:  # pragma: no cover
-                        raise ValueError(
-                            f"Invalid JSON in {jsonl_path}:{line_number}"
-                        ) from exc
-
-                    if not isinstance(record, dict):
-                        continue
-
-                    record["source"] = record.get("source") or str(jsonl_path)
-                    documents.append(record)
-
-        if not documents:
-            raise ValueError(f"No corpus documents were loaded from: {corpus_dir}")
-
-        return documents
-
-    def _load_corpus_chunks(
-        self,
-        chunk_size: int,
-        chunk_overlap: int,
-    ) -> list[Chunk]:
-        chunks: list[Chunk] = []
-        for document in self.corpus_documents:
-            text = document.get("content") or document.get("text") or ""
-            if not text:
-                continue
-
-            chunks.extend(
-                chunk_document_by_words(
-                    Document(
-                        document_id=str(document.get("document_id", "document")),
-                        source=str(document.get("source", "")),
-                        text=str(text),
-                        employee_id=document.get("employee_id"),
-                    ),
-                    chunk_size=chunk_size,
-                    chunk_overlap=chunk_overlap,
-                )
-            )
-
-        if not chunks:
-            raise ValueError("No corpus chunks were loaded from the domain corpus.")
-
-        return chunks
+        return load_domain_documents(corpus_dir)
 
     def _build_graph(self) -> StateGraph:
         graph = StateGraph(AgentState)
