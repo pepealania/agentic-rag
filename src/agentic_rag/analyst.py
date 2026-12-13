@@ -6,6 +6,7 @@ from typing import Any
 
 from openai import OpenAI
 
+from agentic_rag.llm_metrics import LLMCallTracker
 from agentic_rag.schemas import Answer
 from agentic_rag.state import AgentState
 
@@ -24,6 +25,7 @@ class AnalystAgent:
         self.model_name = model_name
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.llm_tracker = LLMCallTracker()
 
         if client is not None:
             self.client = client
@@ -178,16 +180,19 @@ Devuelve exclusivamente JSON válido con esta estructura:
             retrieved_chunks,
         )
 
-        response = self.client.chat.completions.create(
-            model=self.model_name,
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
+        response = self.llm_tracker.track(
+            "generation",
+            lambda: self.client.chat.completions.create(
+                model=self.model_name,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt,
+                    }
+                ],
+            ),
         )
 
         raw_response = response.choices[0].message.content

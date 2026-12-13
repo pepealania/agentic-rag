@@ -135,6 +135,60 @@ def test_vector_store_applies_employee_filter_before_top_k():
     assert result["retrieved_chunks"][0].employee_id == "EMP-AUD-001"
 
 
+def test_vector_store_bundle_reuses_index_and_ordered_chunks(tmp_path):
+    chunks = [
+        Chunk(
+            chunk_id="target_chunk",
+            document_id="target",
+            source="corpus.jsonl",
+            text="target evidence for this employee",
+            chunk_index=0,
+            employee_id="EMP-AUD-001",
+        ),
+        Chunk(
+            chunk_id="other_chunk",
+            document_id="other",
+            source="corpus.jsonl",
+            text="unrelated evidence for another employee",
+            chunk_index=0,
+            employee_id="EMP-AUD-002",
+        ),
+    ]
+    metadata = {
+        "embedding_model": "test-model",
+        "chunk_size": 500,
+        "chunk_overlap": 50,
+        "top_k": 1,
+        "search_mode": "hybrid",
+        "filter_by_employee": True,
+    }
+    original = VectorStore(
+        FakeEmbeddingModel(),
+        search_mode="hybrid",
+        filter_by_employee=True,
+    )
+    original.build(chunks)
+    original_index_id = original.save(tmp_path, metadata)
+
+    loaded = VectorStore(
+        FakeEmbeddingModel(),
+        search_mode="hybrid",
+        filter_by_employee=True,
+    )
+    loaded_index_id = loaded.load(tmp_path, chunks, metadata)
+
+    assert loaded_index_id == original_index_id
+    assert loaded.chunks == chunks
+    assert [
+        chunk.chunk_id
+        for chunk in loaded.search(
+            "target evidence EMP-AUD-001",
+            top_k=1,
+            employee_filter_ids=("EMP-AUD-001",),
+        )
+    ] == ["target_chunk"]
+
+
 def test_expected_evidence_metrics_use_unique_document_ids():
     metrics = calculate_expected_evidence_metrics(
         ["doc-1", "doc-2", "doc-3"],

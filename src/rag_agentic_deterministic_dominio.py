@@ -8,10 +8,9 @@ from langgraph.graph import END, START, StateGraph
 
 from agentic_rag.analyst import AnalystAgent
 from agentic_rag.domain_corpus import (
-    chunk_domain_documents,
     load_domain_documents,
+    load_or_build_domain_vector_store,
 )
-from agentic_rag.embeddings import EmbeddingModel
 from agentic_rag.evidence import EvidenceAgent
 from agentic_rag.retrieval import VectorStore
 from agentic_rag.deterministic_workflow_prolog_rules import (
@@ -91,25 +90,13 @@ class DeterministicDomainAgenticRAGWorkflow:
         self.graph = self._build_graph()
 
     def _build_vector_store(self) -> VectorStore:
-        embedding_cfg = self.config.get("embeddings", {})
-        embedding_model = EmbeddingModel(
-            embedding_cfg.get("name", "sentence-transformers/all-MiniLM-L6-v2")
-        )
-        retrieval_config = self.config.get("retrieval", {})
-        vector_store = VectorStore(
-            embedding_model,
-            search_mode=retrieval_config.get("search_mode", "dense"),
-            filter_by_employee=bool(
-                retrieval_config.get("filter_by_employee", False)
-            ),
-        )
-        chunks = chunk_domain_documents(
+        return load_or_build_domain_vector_store(
             self.corpus_documents,
-            chunk_size=int(retrieval_config.get("chunk_size", 500)),
-            chunk_overlap=int(retrieval_config.get("chunk_overlap", 50)),
+            self.config,
+            ROOT
+            / self.config["paths"]["processed_data"]
+            / "retrieval_bundle",
         )
-        vector_store.build(chunks)
-        return vector_store
 
     def _load_corpus_documents(self, corpus_dir: Path) -> list[dict[str, Any]]:
         return load_domain_documents(corpus_dir)

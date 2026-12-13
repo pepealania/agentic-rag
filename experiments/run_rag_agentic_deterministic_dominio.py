@@ -15,6 +15,7 @@ from src.rag_agentic_deterministic_dominio import (
 )
 from agentic_rag.hybrid_retrieval import extract_employee_ids
 from experiments.domain_qa_helpers import (
+    calculate_citation_validity,
     calculate_expected_evidence_metrics,
     evaluate_answer_accuracy,
 )
@@ -37,30 +38,6 @@ def load_jsonl(path: Path) -> list[dict]:
             records.append(record)
 
     return records
-
-
-def calculate_citation_validity(citations: list[dict], retrieved_chunks: list) -> float:
-    if not citations:
-        return 0.0
-
-    # Extract IDs safely supporting both dictionary objects and class instances
-    retrieved_pairs = set()
-    for chunk in retrieved_chunks:
-        doc_id = getattr(chunk, "document_id", None) or (chunk.get("document_id") if isinstance(chunk, dict) else None)
-        chk_id = getattr(chunk, "chunk_id", None) or (chunk.get("chunk_id") if isinstance(chunk, dict) else None)
-        if doc_id:
-            retrieved_pairs.add((str(doc_id).strip(), str(chk_id).strip() if chk_id else ""))
-
-    valid_count = 0
-    for citation in citations:
-        cit_doc = str(citation.get("document_id", "")).strip()
-        cit_chk = str(citation.get("chunk_id", "")).strip() if citation.get("chunk_id") else ""
-        
-        # Fallback check: matching just document_id if chunk tracking is nested
-        if (cit_doc, cit_chk) in retrieved_pairs or any(cit_doc == p[0] for p in retrieved_pairs):
-            valid_count += 1
-
-    return valid_count / len(citations)
 
 
 def main() -> None:
@@ -94,6 +71,7 @@ def main() -> None:
 
     results = []
     for question in questions:
+        workflow.analyst_agent.llm_tracker.reset()
         started_at = time.perf_counter()
         state = workflow.run(
             question["question"],
@@ -129,6 +107,7 @@ def main() -> None:
                 chunk.model_dump(mode="json") for chunk in retrieved_chunks
             ],
             "retry_count": state.get("retry_count", 0),
+            "workflow_retry_count": state.get("retry_count", 0),
             "step_count": state.get("step_count", 0),
             "decision_log": state.get("decision_log", []),
             "tool_results": state.get("tool_results", []),
@@ -137,6 +116,9 @@ def main() -> None:
             "expected_evidence_ids": question.get("expected_evidence_ids", []),
             "scenario": question.get("scenario", ""),
             "retrieval_mode": workflow.evidence_agent.vector_store.search_mode,
+            "retrieval_index_id": (
+                workflow.evidence_agent.vector_store.index_id
+            ),
             "employee_filter_ids": (
                 list(
                     extract_employee_ids(
@@ -161,6 +143,7 @@ def main() -> None:
                 workflow.analyst_agent.model_name,
                 question,
                 result["answer"],
+                llm_tracker=workflow.analyst_agent.llm_tracker,
             )
         except Exception as exc:
             accuracy_result = {
@@ -177,6 +160,7 @@ def main() -> None:
                 f"{type(exc).__name__}: {exc}"
             )
         result.update(accuracy_result)
+        result["llm_metrics"] = workflow.analyst_agent.llm_tracker.snapshot()
         result["latencia_evaluacion_exactitud_segundos"] = round(
             time.perf_counter() - evaluation_start,
             4,

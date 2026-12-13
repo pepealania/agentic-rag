@@ -15,16 +15,15 @@ from agentic_rag.adaptive_coordinator import AdaptiveCoordinator
 from agentic_rag.adaptive_workflow import AdaptiveAgenticRAGWorkflow
 from agentic_rag.analyst import AnalystAgent
 from agentic_rag.domain_corpus import (
-    chunk_domain_documents,
     load_domain_documents,
+    load_or_build_domain_vector_store,
 )
-from agentic_rag.embeddings import EmbeddingModel
 from agentic_rag.evidence import EvidenceAgent
-from agentic_rag.retrieval import VectorStore
 from agentic_rag.schemas import Question
 from agentic_rag.validation import AnswerValidator
 from agentic_rag.hybrid_retrieval import extract_employee_ids
 from experiments.domain_qa_helpers import (
+    calculate_citation_validity,
     calculate_expected_evidence_metrics,
     evaluate_answer_accuracy,
 )
@@ -58,23 +57,6 @@ def load_domain_config(path: Path | None = None) -> dict:
     return config
 
 
-def calculate_citation_validity(citations: list[dict], retrieved_chunks: list) -> float:
-    if not citations:
-        return 0.0
-
-    retrieved_pairs = {
-        (chunk.document_id, chunk.chunk_id)
-        for chunk in retrieved_chunks
-    }
-    valid_count = sum(
-        1
-        for citation in citations
-        if (citation.get("document_id"), citation.get("chunk_id"))
-        in retrieved_pairs
-    )
-    return valid_count / len(citations)
-
-
 def main() -> None:
     config = load_domain_config()
     corpus_dir = ROOT / config["paths"]["raw_data"]
@@ -95,25 +77,11 @@ def main() -> None:
     if not questions:
         raise ValueError(f"No evaluation questions found in {questions_path}")
 
-    retrieval_config = config.get("retrieval", {})
-    embedding_config = config.get("embeddings", {})
-    embedding_model = EmbeddingModel(
-        embedding_config.get("name", "sentence-transformers/all-MiniLM-L6-v2")
-    )
-    vector_store = VectorStore(
-        embedding_model,
-        search_mode=retrieval_config.get("search_mode", "dense"),
-        filter_by_employee=bool(
-            retrieval_config.get("filter_by_employee", False)
-        ),
-    )
     corpus_documents = load_domain_documents(corpus_dir)
-    vector_store.build(
-        chunk_domain_documents(
-            corpus_documents,
-            chunk_size=int(retrieval_config.get("chunk_size", 500)),
-            chunk_overlap=int(retrieval_config.get("chunk_overlap", 50)),
-        )
+    vector_store = load_or_build_domain_vector_store(
+        corpus_documents,
+        config,
+        ROOT / config["paths"]["processed_data"] / "retrieval_bundle",
     )
     evidence_agent = EvidenceAgent(
         vector_store=vector_store,
@@ -149,6 +117,7 @@ def main() -> None:
 
     results = []
     for question in questions:
+        analyst_agent.llm_tracker.reset()
         started_at = time.perf_counter()
         initial_state = {
             "question": Question(
@@ -194,6 +163,7 @@ def main() -> None:
                 chunk.model_dump(mode="json") for chunk in retrieved_chunks
             ],
             "retry_count": state.get("retry_count", 0),
+            "workflow_retry_count": state.get("retry_count", 0),
             "step_count": state.get("step_count", 0),
             "retrieval_attempts": state.get("retrieval_attempts", 0),
             "analysis_attempts": state.get("analysis_attempts", 0),
@@ -207,6 +177,7 @@ def main() -> None:
             "expected_evidence_ids": question.get("expected_evidence_ids", []),
             "scenario": question.get("scenario", ""),
             "retrieval_mode": vector_store.search_mode,
+            "retrieval_index_id": vector_store.index_id,
             "employee_filter_ids": (
                 list(
                     extract_employee_ids(
@@ -231,6 +202,7 @@ def main() -> None:
                 analyst_agent.model_name,
                 question,
                 result["answer"],
+                llm_tracker=analyst_agent.llm_tracker,
             )
         except Exception as exc:
             accuracy_result = {
@@ -247,6 +219,7 @@ def main() -> None:
                 f"{type(exc).__name__}: {exc}"
             )
         result.update(accuracy_result)
+        result["llm_metrics"] = analyst_agent.llm_tracker.snapshot()
         result["latencia_evaluacion_exactitud_segundos"] = round(
             time.perf_counter() - evaluation_start,
             4,

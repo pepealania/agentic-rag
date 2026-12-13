@@ -10,6 +10,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.rag_baseline_dominio import RAGBaseline, load_domain_config
+from agentic_rag.domain_corpus import (
+    load_domain_documents,
+    load_or_build_domain_vector_store,
+)
 from agentic_rag.hybrid_retrieval import extract_employee_ids
 from experiments.domain_qa_helpers import (
     calculate_expected_evidence_metrics,
@@ -56,9 +60,18 @@ def main() -> None:
     if not questions:
         raise ValueError(f"No evaluation questions found in {questions_path}")
 
-    rag = RAGBaseline(config)
-
-    documents = rag.load_documents(corpus_dir)
+    corpus_documents = load_domain_documents(corpus_dir)
+    vector_store = load_or_build_domain_vector_store(
+        corpus_documents,
+        config,
+        ROOT / config["paths"]["processed_data"] / "retrieval_bundle",
+    )
+    rag = RAGBaseline(
+        config,
+        vector_store=vector_store,
+        documents=corpus_documents,
+    )
+    documents = rag.documents
     print(f"Documents: {len(documents)}")
 
     chunks = rag.build_chunks()
@@ -69,6 +82,7 @@ def main() -> None:
 
     results = []
     for question in questions:
+        rag.llm_tracker.reset()
         employee_filter_ids = extract_employee_ids(
             question["question"],
             question.get("employee_id"),
@@ -84,6 +98,8 @@ def main() -> None:
         )
         result["scenario"] = question.get("scenario", "")
         result["retrieval_mode"] = rag.search_mode
+        result["retrieval_index_id"] = rag.vector_store.index_id
+        result["retrieval_attempts"] = 1
         result["employee_filter_ids"] = (
             list(employee_filter_ids)
             if rag.filter_by_employee
@@ -103,6 +119,7 @@ def main() -> None:
                 rag.model_name,
                 question,
                 result.get("answer", ""),
+                llm_tracker=rag.llm_tracker,
             )
         except Exception as exc:
             accuracy_result = {
@@ -119,6 +136,8 @@ def main() -> None:
                 f"{type(exc).__name__}: {exc}"
             )
         result.update(accuracy_result)
+        result["llm_metrics"] = rag.llm_tracker.snapshot()
+        result["workflow_retry_count"] = 0
         result["latencia_evaluacion_exactitud_segundos"] = (
             time.perf_counter() - evaluation_start
         )

@@ -4,6 +4,9 @@ from pathlib import Path
 
 import numpy as np
 
+from agentic_rag.citations import calculate_citation_validity
+from agentic_rag.llm_metrics import LLMCallTracker
+
 
 def load_jsonl(path: Path) -> list[dict]:
     records = []
@@ -100,29 +103,6 @@ def paraphrase_question(question: dict) -> str:
         raise ValueError(
             f"No paraphrase is defined for question {question_id!r}."
         ) from error
-
-
-def _field(item, key: str):
-    if isinstance(item, dict):
-        return item.get(key)
-    return getattr(item, key, None)
-
-
-def calculate_citation_validity(citations: list[dict], retrieved_items: list) -> float:
-    if not citations:
-        return 0.0
-
-    retrieved_pairs = {
-        (_field(item, "document_id"), _field(item, "chunk_id"))
-        for item in retrieved_items
-    }
-    valid_count = sum(
-        1
-        for citation in citations
-        if (citation.get("document_id"), citation.get("chunk_id"))
-        in retrieved_pairs
-    )
-    return valid_count / len(citations)
 
 
 def calculate_expected_evidence_metrics(
@@ -225,6 +205,7 @@ def evaluate_answer_accuracy(
     model: str,
     question: dict,
     answer: str,
+    llm_tracker: LLMCallTracker | None = None,
 ) -> dict:
     reference_answer = question.get("reference_answer", "")
     if not isinstance(reference_answer, str) or not reference_answer.strip():
@@ -267,24 +248,30 @@ def evaluate_answer_accuracy(
         },
         "formato": "Devuelve únicamente un objeto JSON.",
     }
-    response = client.chat.completions.create(
-        model=model,
-        temperature=0,
-        response_format={"type": "json_object"},
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "Eres un evaluador independiente de respuestas RAG. "
-                    "Evalúa solo según la pregunta y la referencia. Devuelve "
-                    "únicamente JSON válido en español."
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps(prompt, ensure_ascii=False),
-            },
-        ],
+    def request():
+        return client.chat.completions.create(
+            model=model,
+            temperature=0,
+            response_format={"type": "json_object"},
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Eres un evaluador independiente de respuestas RAG. "
+                        "Evalúa solo según la pregunta y la referencia. Devuelve "
+                        "únicamente JSON válido en español."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(prompt, ensure_ascii=False),
+                },
+            ],
+        )
+    response = (
+        llm_tracker.track("evaluation", request)
+        if llm_tracker
+        else request()
     )
     if not response.choices:
         raise RuntimeError("El juez semántico no devolvió ninguna respuesta.")

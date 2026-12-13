@@ -41,11 +41,13 @@ import faiss
 from openai import OpenAI
 
 from agentic_rag.chunking import chunk_document_by_words
+from agentic_rag.citations import calculate_citation_validity
 from agentic_rag.domain_corpus import (
     chunk_domain_documents,
     load_domain_documents,
 )
 from agentic_rag.embeddings import EmbeddingModel
+from agentic_rag.llm_metrics import LLMCallTracker
 from agentic_rag.retrieval import VectorStore
 from agentic_rag.schemas import Chunk, Document
 
@@ -70,7 +72,12 @@ class RAGBaseline:
         config["retrieval"]["filter_by_employee"]
     """
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        config: dict[str, Any],
+        vector_store: VectorStore | None = None,
+        documents: list[dict[str, Any]] | None = None,
+    ) -> None:
         """Initialize the baseline RAG system."""
 
         if not isinstance(config, dict):
@@ -213,15 +220,25 @@ class RAGBaseline:
             api_key=api_key,
             base_url=self.base_url,
         )
+        self.llm_tracker = LLMCallTracker()
 
         # ----------------------------------------------------
         # EMBEDDING MODEL
         # ----------------------------------------------------
 
-        self.embedding_model = EmbeddingModel(
-            self.embedding_model_name
+        if vector_store is not None and (
+            vector_store.search_mode != self.search_mode
+            or vector_store.filter_by_employee != self.filter_by_employee
+        ):
+            raise ValueError(
+                "Injected vector store settings do not match retrieval config."
+            )
+        self.embedding_model = (
+            vector_store.embedding_model
+            if vector_store is not None
+            else EmbeddingModel(self.embedding_model_name)
         )
-        self.vector_store = VectorStore(
+        self.vector_store = vector_store or VectorStore(
             self.embedding_model,
             search_mode=self.search_mode,
             filter_by_employee=self.filter_by_employee,
@@ -231,7 +248,7 @@ class RAGBaseline:
         # RAG STATE
         # ----------------------------------------------------
 
-        self.documents: list[dict[str, Any]] = []
+        self.documents = list(documents or [])
         self.chunks: list[dict[str, Any]] = []
         self.chunk_documents: list[Chunk] = []
         self.index: faiss.Index | None = None
@@ -350,7 +367,12 @@ class RAGBaseline:
                 "Call build_chunks() first."
             )
 
-        self.vector_store.build(self.chunk_documents)
+        if self.vector_store.index is None:
+            self.vector_store.build(self.chunk_documents)
+        elif self.vector_store.chunks != self.chunk_documents:
+            raise RuntimeError(
+                "Injected vector store chunks do not match the baseline corpus."
+            )
         self.index = self.vector_store.index
         self.bm25_index = self.vector_store.bm25_index
         if self.index is None:
@@ -521,24 +543,27 @@ Formato obligatorio:
 
         start = time.perf_counter()
 
-        response = self.client.chat.completions.create(
-            model=self.model_name,
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a grounded document "
-                        "analysis system. "
-                        "Return only valid JSON."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": prompt,
-                },
-            ],
+        response = self.llm_tracker.track(
+            "generation",
+            lambda: self.client.chat.completions.create(
+                model=self.model_name,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a grounded document "
+                            "analysis system. "
+                            "Return only valid JSON."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": prompt,
+                    },
+                ],
+            ),
         )
 
         latency = (
@@ -651,14 +676,6 @@ Formato obligatorio:
             float in [0, 1]
         """
 
-        valid_pairs = {
-            (
-                item["document_id"],
-                item["chunk_id"],
-            )
-            for item in retrieved
-        }
-
         citations = response.get(
             "citations",
             [],
@@ -670,34 +687,7 @@ Formato obligatorio:
         ):
             return 0.0
 
-        if not citations:
-            return 0.0
-
-        valid = 0
-
-        for citation in citations:
-
-            if not isinstance(
-                citation,
-                dict,
-            ):
-                continue
-
-            pair = (
-                citation.get(
-                    "document_id"
-                ),
-                citation.get(
-                    "chunk_id"
-                ),
-            )
-
-            if pair in valid_pairs:
-                valid += 1
-
-        return valid / len(
-            citations
-        )
+        return calculate_citation_validity(citations, retrieved)
 
     # ========================================================
     # FULL PIPELINE

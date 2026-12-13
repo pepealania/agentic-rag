@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agentic_rag.chunking import chunk_document_by_words
 from agentic_rag.schemas import Chunk, Document
+
+if TYPE_CHECKING:
+    from agentic_rag.retrieval import VectorStore
 
 
 def load_domain_documents(corpus_dir: Path) -> list[dict[str, Any]]:
@@ -105,3 +108,50 @@ def chunk_domain_documents(
         )
 
     return chunks
+
+
+def load_or_build_domain_vector_store(
+    documents: list[dict[str, Any]],
+    config: dict[str, Any],
+    bundle_dir: Path,
+) -> VectorStore:
+    from agentic_rag.embeddings import EmbeddingModel
+    from agentic_rag.retrieval import VectorStore
+
+    retrieval_config = config.get("retrieval", {})
+    embedding_config = config.get("embeddings", {})
+    embedding_name = embedding_config.get(
+        "name",
+        "sentence-transformers/all-MiniLM-L6-v2",
+    )
+    chunk_size = int(retrieval_config.get("chunk_size", 500))
+    chunk_overlap = int(retrieval_config.get("chunk_overlap", 50))
+    search_mode = retrieval_config.get("search_mode", "dense")
+    filter_by_employee = bool(
+        retrieval_config.get("filter_by_employee", False)
+    )
+    chunks = chunk_domain_documents(
+        documents,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+    )
+    metadata = {
+        "embedding_model": embedding_name,
+        "chunk_size": chunk_size,
+        "chunk_overlap": chunk_overlap,
+        "top_k": int(retrieval_config.get("top_k", 5)),
+        "search_mode": search_mode,
+        "filter_by_employee": filter_by_employee,
+    }
+    vector_store = VectorStore(
+        EmbeddingModel(embedding_name),
+        search_mode=search_mode,
+        filter_by_employee=filter_by_employee,
+    )
+    manifest_path = bundle_dir / "manifest.json"
+    if manifest_path.exists():
+        vector_store.load(bundle_dir, chunks, metadata)
+    else:
+        vector_store.build(chunks)
+        vector_store.save(bundle_dir, metadata)
+    return vector_store
