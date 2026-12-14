@@ -1,0 +1,417 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arquitectura RAG Agéntica Adaptativa</title>
+
+<style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, Helvetica, Arial, sans-serif;
+  background: #fff;
+  color: #1f2937;
+  padding: 25px;
+}
+
+.diagram-wrapper {
+  width: 1000px;
+  max-width: 100%;
+  margin: auto;
+  text-align: center;
+}
+
+.diagram-title {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.diagram-subtitle {
+  font-size: 12px;
+  color: #64748b;
+  margin-bottom: 22px;
+}
+
+.canvas {
+  position: relative;
+  width: 1000px;
+  height: 780px;
+  margin: auto;
+}
+
+.connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.edge {
+  fill: none;
+  stroke: #9ca3af;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.return-edge {
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
+  stroke-linejoin: round;
+}
+
+.retry-edge {
+  fill: none;
+  stroke: #e11d48;
+  stroke-width: 2.1;
+  stroke-linejoin: round;
+}
+
+.edge-label {
+  font-size: 10px;
+  fill: #64748b;
+  font-family: inherit;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.retry-label {
+  fill: #e11d48;
+  font-weight: 600;
+}
+
+.node {
+  position: absolute;
+  z-index: 1;
+  background: white;
+  border: 2px solid #3b82f6;
+  border-radius: 10px;
+  padding: 12px 18px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-shadow: 0 2px 5px rgba(0,0,0,.05);
+}
+
+.node-header {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #1f2937;
+  white-space: nowrap;
+}
+
+.border-blue   { border-color: #3b82f6; }
+.border-purple { border-color: #8b5cf6; }
+.border-yellow { border-color: #eab308; }
+.border-red    { border-color: #e11d48; }
+.border-teal   { border-color: #14b8a6; }
+
+/* POSICIONES Y DIMENSIONES */
+
+/* Primera fila */
+#node-start {
+  left: 500px;
+  top: 15px;
+  transform: translateX(-50%);
+}
+
+/* Coordinador */
+#node-coordinator {
+  left: 500px;
+  top: 105px;
+  transform: translateX(-50%);
+}
+
+/* Enrutamiento */
+#node-routing {
+  left: 500px;
+  top: 205px;
+  transform: translateX(-50%);
+}
+
+/* Agentes */
+#node-evidence {
+  left: 170px;
+  top: 355px;
+  transform: translateX(-50%);
+}
+
+#node-analyst {
+  left: 500px;
+  top: 355px;
+  transform: translateX(-50%);
+}
+
+#node-validator {
+  left: 830px;
+  top: 355px;
+  transform: translateX(-50%);
+}
+
+/* Reintentos */
+#node-retry-retrieval {
+  left: 170px;
+  top: 560px;
+  transform: translateX(-50%);
+}
+
+#node-retry-analysis {
+  left: 500px;
+  top: 560px;
+  transform: translateX(-50%);
+}
+
+/* Finalización */
+#node-finalize {
+  left: 830px;
+  top: 560px;
+  transform: translateX(-50%);
+}
+
+#node-end {
+  left: 830px;
+  top: 665px;
+  transform: translateX(-50%);
+}
+
+@media(max-width: 700px) {
+  body {
+    padding: 12px;
+    overflow-x: auto;
+  }
+
+  .diagram-wrapper {
+    min-width: 1000px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<div class="diagram-wrapper">
+
+  <div class="diagram-title">
+    Arquitectura RAG Agéntica Adaptativa
+  </div>
+
+  <div class="diagram-subtitle">
+    Orquestación determinista, recuperación de evidencias,
+    análisis mediante LLM y ejecución adaptativa
+  </div>
+
+  <div class="canvas">
+
+    <svg class="connectors" viewBox="0 0 1000 780">
+
+      <defs>
+        <marker id="arrow"
+          viewBox="0 0 10 10"
+          refX="9" refY="5"
+          markerWidth="7" markerHeight="7"
+          orient="auto">
+          <path d="M1 1 L9 5 L1 9 Z"
+            fill="#fff"
+            stroke="#9ca3af"
+            stroke-width="1.3"/>
+        </marker>
+
+        <marker id="returnArrow"
+          viewBox="0 0 10 10"
+          refX="9" refY="5"
+          markerWidth="7" markerHeight="7"
+          orient="auto">
+          <path d="M1 1 L9 5 L1 9 Z"
+            fill="#fff"
+            stroke="#64748b"
+            stroke-width="1.3"/>
+        </marker>
+
+        <marker id="retryArrow"
+          viewBox="0 0 10 10"
+          refX="9" refY="5"
+          markerWidth="7" markerHeight="7"
+          orient="auto">
+          <path d="M1 1 L9 5 L1 9 Z"
+            fill="#fff"
+            stroke="#e11d48"
+            stroke-width="1.3"/>
+        </marker>
+      </defs>
+
+      <!-- INICIO -> COORDINADOR -->
+      <path class="edge"
+        d="M500 63 V103"
+        marker-end="url(#arrow)"/>
+
+      <!-- COORDINADOR -> ENRUTAMIENTO -->
+      <path class="edge"
+        d="M500 153 V203"
+        marker-end="url(#arrow)"/>
+
+      <!-- ENRUTAMIENTO -> AGENTES -->
+      <path class="edge"
+        d="M500 253 V300 H170 V353"
+        marker-end="url(#arrow)"/>
+
+      <path class="edge"
+        d="M500 253 V353"
+        marker-end="url(#arrow)"/>
+
+      <path class="edge"
+        d="M500 300 H830 V353"
+        marker-end="url(#arrow)"/>
+
+      <!-- ETIQUETAS DE FLUJO -->
+      <text class="edge-label" x="290" y="292">
+        Recuperar
+      </text>
+
+      <text class="edge-label" x="520" y="292">
+        Analizar
+      </text>
+
+      <text class="edge-label" x="730" y="292">
+        Validar
+      </text>
+
+      <!-- RETORNOS DE AGENTES -->
+      <path class="return-edge"
+        d="M170 355 V330 H20 V130 H328"
+        marker-end="url(#returnArrow)"/>
+
+      <path class="return-edge"
+        d="M500 355 V175"
+        marker-end="url(#returnArrow)"/>
+
+      <path class="return-edge"
+        d="M830 355 V330 H980 V130 H672"
+        marker-end="url(#returnArrow)"/>
+
+      <!-- ETIQUETAS DE RETORNO -->
+      <text class="edge-label"
+        x="37" y="250"
+        transform="rotate(-90 37 250)">
+        Estado actualizado
+      </text>
+
+      <text class="edge-label"
+        x="963" y="250"
+        transform="rotate(-90 963 250)">
+        Estado actualizado
+      </text>
+
+      <!-- ENRUTAMIENTO -> REINTENTO RECUPERACIÓN -->
+      <path class="retry-edge"
+        d="M420 230 H10 V585 H88"
+        marker-end="url(#retryArrow)"/>
+
+      <text class="edge-label retry-label"
+        x="28" y="465"
+        transform="rotate(-90 28 465)">
+        retry_retrieval
+      </text>
+
+      <!-- ENRUTAMIENTO -> REINTENTO ANÁLISIS -->
+      <path class="retry-edge"
+        d="M500 253 V558"
+        marker-end="url(#retryArrow)"/>
+
+      <text class="edge-label retry-label"
+        x="550" y="535">
+        retry_analysis
+      </text>
+
+      <!-- REINTENTO -> AGENTE EVIDENCIAS -->
+      <path class="retry-edge"
+        d="M170 560 V425"
+        marker-end="url(#retryArrow)"/>
+
+      <!-- REINTENTO -> AGENTE ANALISTA -->
+      <path class="retry-edge"
+        d="M500 560 V425"
+        marker-end="url(#retryArrow)"/>
+
+      <!-- ENRUTAMIENTO -> FINALIZACIÓN -->
+      <path class="edge"
+        d="M580 230 H990 V585 H912"
+        marker-end="url(#arrow)"/>
+
+      <text class="edge-label"
+        x="972" y="470"
+        transform="rotate(-90 972 470)">
+        Finalizar
+      </text>
+
+      <!-- FINALIZACIÓN -> FIN -->
+      <path class="edge"
+        d="M830 608 V663"
+        marker-end="url(#arrow)"/>
+
+    </svg>
+
+    <!-- OUTER BOXES -->
+
+    <div id="node-start" class="node border-blue">
+      <div class="node-header">RAG Agéntico Adaptativo</div>
+    </div>
+
+    <div id="node-coordinator" class="node border-yellow">
+      <div class="node-header">Coordinador Adaptativo</div>
+    </div>
+
+    <div id="node-routing" class="node border-yellow">
+      <div class="node-header">Enrutamiento Dinámico</div>
+    </div>
+
+    <div id="node-evidence" class="node border-purple">
+      <div class="node-header">Agente de Evidencias</div>
+    </div>
+
+    <div id="node-analyst" class="node border-purple">
+      <div class="node-header">Agente Analista</div>
+    </div>
+
+    <div id="node-validator" class="node border-blue">
+      <div class="node-header">Validador de Respuestas</div>
+    </div>
+
+    <div id="node-retry-retrieval" class="node border-red">
+      <div class="node-header">Reintento de Recuperación</div>
+    </div>
+
+    <div id="node-retry-analysis" class="node border-red">
+      <div class="node-header">Reintento de Análisis</div>
+    </div>
+
+    <div id="node-finalize" class="node border-teal">
+      <div class="node-header">Terminación y Finalización</div>
+    </div>
+
+    <div id="node-end" class="node border-teal">
+      <div class="node-header">FIN</div>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>

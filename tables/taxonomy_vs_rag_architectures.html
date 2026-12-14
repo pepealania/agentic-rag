@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Mapeo de Arquitecturas vs. Taxonomía RAG</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      padding: 24px;
+    }
+    .table-container {
+      max-width: 1240px;
+      margin: 0 auto;
+      overflow-x: auto;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+      border-radius: 8px;
+      background-color: #ffffff;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+    thead {
+      background-color: #0f172a;
+      color: #ffffff;
+    }
+    th {
+      padding: 14px 16px;
+      font-weight: 600;
+      border-bottom: 2px solid #334155;
+      vertical-align: top;
+    }
+    th code {
+      display: block;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 11.5px;
+      font-weight: 400;
+      color: #94a3b8;
+      margin-top: 4px;
+    }
+    td {
+      padding: 14px 16px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: top;
+    }
+    tbody tr:nth-child(even) {
+      background-color: #f8fafc;
+    }
+    tbody tr:hover {
+      background-color: #f1f5f9;
+    }
+    td:first-child {
+      font-weight: 600;
+      color: #0f172a;
+      background-color: #f1f5f9;
+      width: 22%;
+    }
+    .sub-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 400;
+      color: #475569;
+      margin-top: 3px;
+    }
+    ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+    li {
+      margin-bottom: 6px;
+    }
+    li:last-child {
+      margin-bottom: 0;
+    }
+    code {
+      background-color: #e2e8f0;
+      color: #0f172a;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 12px;
+    }
+    thead code {
+      background-color: transparent;
+      padding: 0;
+    }
+    .na-cell {
+      color: #64748b;
+      font-style: italic;
+    }
+    .shared-bar {
+      background-color: #eff6ff;
+      color: #1e3a8a;
+      font-size: 12.5px;
+      padding: 10px 16px;
+      border-bottom: 1px solid #bfdbfe;
+    }
+  </style>
+</head>
+<body>
+
+<div class="table-container">
+  <div class="shared-bar">
+    <strong>Variables Controladas (Constantes en las 3 arquitecturas vía <code>default_desempeno.yaml</code>):</strong>
+    LLM <code>gpt-4o-mini</code> (<code>temperature: 0.9</code>, <code>max_tokens: 1024</code>, <code>seed: 42</code>) &bull;
+    Embeddings <code>all-MiniLM-L6-v2</code> &bull;
+    Chunking (<code>size: 500</code>, <code>overlap: 50</code>) &bull;
+    Índice Híbrido (<code>FAISS + BM25</code>, <code>top_k: 5</code>, <code>filter_by_employee: true</code>).
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Nivel de Arquitectura (Taxonomía)</th>
+        <th>
+          1. RAG Determinista Clásico (Baseline)
+          <code>run_rag_baseline_dominio.py</code>
+        </th>
+        <th>
+          2. RAG Agéntico Adaptativo
+          <code>run_rag_agentic_adaptive_dominio.py</code>
+        </th>
+        <th>
+          3. RAG Agéntico Determinista
+          <code>run_rag_agentic_deterministic_dominio.py</code>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          1. RAG Fundacional
+          <span class="sub-label">Base de recuperación vectorial y léxica</span>
+        </td>
+        <td>
+          <ul>
+            <li>Usa el índice híbrido compartido (<code>FAISS + BM25</code>) y generación directa en un único paso (<code>retrieval_attempts = 1</code>).</li>
+            <li>Sin reformulación de consulta ni bucles.</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li>Hereda exactamente el mismo índice híbrido compartido (<code>FAISS + BM25</code>, <code>top_k: 5</code>) como base de evidencia.</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li>Hereda exactamente el mismo índice híbrido compartido (<code>FAISS + BM25</code>, <code>top_k: 5</code>) como base de evidencia.</li>
+          </ul>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          2. Flujos Deterministas
+          <span class="sub-label">Grafo Predefinido (Sistema 1) y reglas</span>
+        </td>
+        <td>
+          <ul>
+            <li><strong>Núcleo de esta arquitectura:</strong> flujo lineal determinista sin ramificaciones.</li>
+            <li>Filtro exacto por código de empleado (<code>filter_by_employee: true</code>) y salida JSON estructurada (<code>json_output: true</code>).</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li>Aplica filtro determinista por empleado (<code>employee_id</code>) y esquema estricto de salida (<code>facts</code>, <code>indicators</code>, <code>uncertainty</code>).</li>
+            <li>Reglas simbólicas en Prolog deshabilitadas.</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li><strong>Núcleo de esta arquitectura:</strong> grafo determinista predefinido (<code>max_iterations: 10</code>) con bitácora auditable (<code>decision_log</code>).</li>
+            <li><strong>Inferencia simbólica en Prolog</strong> (<code>prolog_findings</code>) + filtro de empleado y periodo (<code>employee_id</code>, <code>period_id</code>).</li>
+          </ul>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          3. RAG de Agente Único
+          <span class="sub-label">Bucle Dinámico (Sistema 2)</span>
+        </td>
+        <td class="na-cell">
+          No aplica (ejecución estática de 1 paso sin autonomía ni iteración).
+        </td>
+        <td>
+          <ul>
+            <li><strong>Núcleo adaptativo (Sistema 2):</strong> bucle dinámico controlado por <code>AdaptiveCoordinator</code> (<code>max_steps: 12</code>).</li>
+            <li>Descomposición/ajuste iterativo de consulta (<code>query_used</code>, <code>retrieval_attempts</code>) hasta cumplir umbral de evidencia (<code>min_evidence: 2</code>, <code>sufficient_evidence: 5</code>).</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li>Ejecución acotada por presupuesto máximo (<code>max_iterations: 10</code>), pero sin autonomía abierta ni reformulación libre (transiciones deterministas).</li>
+          </ul>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          4. RAG Multiagente y Crítico
+          <span class="sub-label">Colaborativo / Recursivo y Validación</span>
+        </td>
+        <td>
+          <ul>
+            <li>Monolítico (sin separación de agentes).</li>
+            <li>Solo realiza verificación posterior de citas (<code>citation_validity</code>) sin reintentos (<code>workflow_retry_count = 0</code>).</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li><strong>Sistema de 2 agentes:</strong> <code>EvidenceAgent</code> (recuperación) + <code>AnalystAgent</code> (análisis).</li>
+            <li><strong>Bucle crítico:</strong> <code>AnswerValidator</code> audita errores (<code>validation_errors</code>) y dispara autocorrección (<code>max_retries: 2</code>) o revisión humana (<code>human_review</code>).</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li><strong>Sistema de 2 agentes auditado:</strong> <code>EvidenceAgent</code> (recuperación) + <code>AnalystAgent</code> (análisis).</li>
+            <li><strong>Doble crítica:</strong> verificación lógica en Prolog + <code>AnswerValidator</code> con reintentos acotados (<code>max_retries: 2</code>), abstención (<code>abstained</code>) y <code>human_review</code>.</li>
+          </ul>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+</body>
+</html>
